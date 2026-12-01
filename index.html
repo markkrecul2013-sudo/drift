@@ -1401,8 +1401,8 @@
     S.driftOn = driftOn;
     if (driftOn) {
       // drift assist: the steering input chooses the drift angle, the car steers itself to hold it
-      var bt = -Math.sign(S.steer) * (0.1 + 0.5 * Math.abs(S.steer));   // little steering = small angle, full steering = big angle; centre = the car straightens itself
-      S.delta = clamp(DRIFTK * (beta - bt), -0.5, 0.5);
+      var bt = -Math.sign(S.steer) * (0.1 + 0.5 * Math.abs(S.steer) * Math.abs(S.steer) + 0.2 * Math.abs(S.steer));   // up to about 45 degrees: sideways but still fast   // little steering = small angle, full steering = big angle; centre = the car straightens itself
+      S.delta = clamp(DRIFTK * (beta - bt), -0.72, 0.72);
     } else {
       var assist = u > 3 ? clamp(Math.atan2(v + A * S.r, u) * ASSIST * (1 + 1.3 * Math.abs(S.steer)), -0.5, 0.5) : 0;
       S.delta = clamp(S.steer * dmax + assist, -0.62, 0.62);
@@ -1457,7 +1457,7 @@
 
     /* rear tyre */
     var ar = Math.atan2(vr, Math.sqrt(u * u + 0.8));
-    var maxR = MUR * WET * dfk * Fzr * (driftOn && S.gear <= 3 && thrOut > 0.5 ? 0.73 : 1);
+    var maxR = MUR * WET * dfk * Fzr * (driftOn && S.gear <= 3 && thrOut > 0.5 ? (DRIVE_F > 0.6 ? 0.8 : 0.64) : 1);
     var Fxr = Fdrive * (1 - DRIVE_F) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
     S.wheelspin = Math.max(0, Math.abs(Fxr) / maxR - 1);
     var Fyr = -maxR * Math.sin(CT * Math.atan(BT * ar));
@@ -1491,6 +1491,13 @@
     var hs = Math.sin(S.h), hc = Math.cos(S.h);
     S.vx = S.u * hs + S.v * hc; S.vz = S.u * hc - S.v * hs;
     S.x += S.vx * dt; S.z += S.vz * dt;
+    /* drift line assist (drifting only): the car is gently turned so that its PATH follows the road ahead.
+       You choose the angle with the steering, the assist takes care of the line. Normal driving is untouched. */
+    if (S.driftOn && u > 8 && !G.holding) {
+      var ti = Math.min(N - 1, S.idx + Math.round(12 + u * 0.8)), pathDir = Math.atan2(S.vx, S.vz);
+      var verr = angDiff(pathDir, Math.atan2(PX[ti] - S.x, PZ[ti] - S.z));
+      S.r += clamp(verr, -0.4, 0.4) * 1.1 * Math.min(1, Math.abs(S.steer) * 2.5) * (1 - 0.4 * Math.min(1, Math.abs(S.steer))) * dt;
+    }
     S.h += S.r * dt;
   }
 
