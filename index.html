@@ -1132,6 +1132,114 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       }
     }, undefined, function () {});
   } catch (e) {}
+  /* ===== 3D flames: a cone of fire along the pipe, shaded with moving 3D noise. It is a real volume, so it looks round from the side AND from behind. ===== */
+  var CONE_GEO = (function () {
+    var pts = [];
+    for (var i = 0; i <= 16; i++) { var t = i / 16, r = (0.16 + 0.84 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.5)) * (1 - Math.pow(t, 3)); pts.push(new THREE.Vector2(Math.max(0.002, r * 0.5), t)); }
+    var g = new THREE.LatheGeometry(pts, 20); g.rotateZ(-Math.PI / 2); return g;      // axis along +x, 0 at the pipe, 1 at the flame tip
+  })();
+  var CONE_VS = "varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;\nvoid main() { vT = position.x; vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }";
+  var CONE_FS = [
+    "uniform float uTime; uniform float uSeed; uniform float uAlpha; uniform vec3 uCold; uniform vec3 uHot;",
+    "varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;",
+    "float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }",
+    "float vn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);",
+    "  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),",
+    "             mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }",
+    "void main() {",
+    "  float t = vT;",
+    "  vec3 q = vec3(vP.x * 2.4 - uTime * 12.0 + uSeed * 20.0, vP.y * 3.4 + uTime * 1.5, vP.z * 3.4);",
+    "  float n = vn(q) * 0.5 + vn(q * 2.3 + 7.0) * 0.32 + vn(q * 5.1 + 3.0) * 0.18;",
+    "  float face = pow(abs(dot(normalize(vN), normalize(vV))), 0.8);",
+    "  float dens = face * 1.1 - t * 0.85 + (n - 0.5) * 1.9;",           // ragged tongues: noise eats into the flame, more towards the tip
+    "  float body = smoothstep(0.02, 0.55, dens);",
+    "  float diamonds = 0.82 + 0.18 * sin(vP.x * 34.0 + uSeed * 6.0 - uTime * 4.0) * (1.0 - t);",   // bright bands in the core like a real exhaust jet
+    "  float heat = clamp((dens * 0.85 + 0.12 - t * 0.25) * diamonds, 0.0, 1.0);",
+    "  vec3 col = mix(uCold, uHot, smoothstep(0.08, 0.8, heat));",
+    "  col = mix(col, vec3(1.0, 0.96, 0.82), smoothstep(0.82, 1.05, heat) * 0.85);",   // white-hot only at the very core
+    "  float a = body * 0.75 * uAlpha * smoothstep(0.0, 0.06, t);",
+    "  gl_FragColor = vec4(col * (0.75 + 0.55 * heat), a);",
+    "}"
+  ].join("\n");
+  var jets = [], jetIdx = 0, fireTime = 0, jetGeo = new THREE.PlaneGeometry(1, 1); jetGeo.translate(0.5, 0, 0);
+  for (var ji = 0; ji < 12; ji++) {
+    var jm = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uLife: { value: 1 }, uSeed: { value: Math.random() } }, vertexShader: FIRE_VS, fragmentShader: FIRE_FS,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    var jg = new THREE.Group(); jg.rotation.order = "YZX";
+    [0, Math.PI / 2].forEach(function (ang) { var pm = new THREE.Mesh(jetGeo, jm); pm.rotation.x = ang; jg.add(pm); });
+    jg.visible = false; scene.add(jg);
+    jets.push({ g: jg, m: jm, life: 0, max: 1, len: 2, wid: 0.6, sd: 1, ox: 0, oy: 0, oz: 0, spread: 0 });
+  }
+  var embers = [], emberIdx = 0;
+  for (var ei = 0; ei < 90; ei++) {
+    var es = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffa23a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+    es.visible = false; scene.add(es);
+    embers.push({ s: es, life: 0, max: 1, vx: 0, vy: 0, vz: 0, size: 0.08 });
+  }
+  /* photo flames: a flip-book of six real flame jets (flames.png) that is shot out of the pipe; the shader flame above is the fallback */
+  var flameAtlas = null, FLAME_CELLS = 14, cellGeos = [], pjets = [], pjetIdx = 0, FLAME_FLIP = false;
+  function makeCellGeo(k) {
+    var g = new THREE.PlaneGeometry(1, 1); g.translate(0.5, 0, 0);
+    var uv = g.attributes.uv;
+    for (var i = 0; i < uv.count; i++) { uv.setY(i, 1 - (k + (1 - uv.getY(i))) / 14); if (FLAME_FLIP) uv.setX(i, 1 - uv.getX(i)); }
+    return g;
+  }
+  function pickCell() { return (Math.random() * 6) | 0; }   // 6 photo flames, 8 Blender-rendered ones
+  function setFlameCell(pj, k) { var k2 = (k + 2) % 6; pj.va.geometry = cellGeos[k]; pj.ha.geometry = cellGeos[k2]; pj.vc.geometry = cellGeos[(k + 3) % 6]; pj.hc.geometry = cellGeos[(k + 5) % 6]; }
+  try {
+    new THREE.TextureLoader().load("flames.png", function (t) {
+      t.encoding = THREE.sRGBEncoding; flameAtlas = t;
+      for (var k = 0; k < FLAME_CELLS; k++) cellGeos.push(makeCellGeo(k));
+      for (var i = 0; i < 28; i++) {
+        var pm = new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+        var pg = new THREE.Group(); pg.rotation.order = "YZX";
+        var va = new THREE.Mesh(cellGeos[0], pm), ha = new THREE.Mesh(cellGeos[1], pm); ha.rotation.x = Math.PI / 2;
+        var cm = new THREE.MeshBasicMaterial({ map: t, color: 0xfff0c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });   // white-hot inner core: same flame picture, shorter and narrower, drawn on top
+        var vc = new THREE.Mesh(cellGeos[0], cm), hc = new THREE.Mesh(cellGeos[1], cm); hc.rotation.x = Math.PI / 2; vc.scale.set(0.62, 0.5, 1); hc.scale.set(0.62, 0.5, 1);
+        pg.add(va); pg.add(ha); pg.add(vc); pg.add(hc); pg.visible = false; scene.add(pg);
+        var fm = new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });   // seen from behind: a flame card that always faces the camera and licks upward
+        var fb = new THREE.Mesh(cellGeos[0], fm); fb.visible = false; fb.frustumCulled = false; scene.add(fb);
+        pjets.push({ fb: fb, fm: fm, g: pg, m: pm, cm: cm, va: va, ha: ha, vc: vc, hc: hc, life: 0, max: 1, len: 2, wid: 0.8, sd: 1, ox: 0, oy: 0, oz: 0, spread: 0, swap: 0, cell: 0 });
+      }
+    }, undefined, function () {});
+  } catch (e) {}
+  /* ===== 3D flames: a cone of fire along the pipe, shaded with moving 3D noise. It is a real volume, so it looks round from the side AND from behind. ===== */
+  var CONE_GEO = (function () {
+    var pts = [];
+    for (var i = 0; i <= 16; i++) { var t = i / 16, r = (0.16 + 0.84 * Math.sin(Math.min(1, t * 1.1) * Math.PI * 0.5)) * (1 - Math.pow(t, 3)); pts.push(new THREE.Vector2(Math.max(0.002, r * 0.5), t)); }
+    var g = new THREE.LatheGeometry(pts, 20); g.rotateZ(-Math.PI / 2); return g;      // axis along +x, 0 at the pipe, 1 at the flame tip
+  })();
+  var CONE_VS = "varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;\nvoid main() { vT = position.x; vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }";
+  var CONE_FS = [
+    "uniform float uTime; uniform float uSeed; uniform float uAlpha; uniform vec3 uCold; uniform vec3 uHot;",
+    "varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;",
+    "float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }",
+    "float vn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);",
+    "  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),",
+    "             mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }",
+    "void main() {",
+    "  float t = vT;",
+    "  vec3 q = vec3(vP.x * 2.6 - uTime * 11.0 + uSeed * 20.0, vP.y * 5.0, vP.z * 5.0);",
+    "  float n = vn(q) * 0.55 + vn(q * 2.1 + 7.0) * 0.3 + vn(q * 4.3 + 3.0) * 0.15;",
+    "  float face = pow(abs(dot(normalize(vN), normalize(vV))), 0.9);",
+    "  float body = face * (1.0 - smoothstep(0.5, 1.0, t + (n - 0.5) * 0.6));",
+    "  float heat = clamp(body * 1.25 + (n - 0.5) * 0.5 - t * 0.55, 0.0, 1.0);",
+    "  vec3 col = mix(uCold, uHot, pow(heat, 1.4));",
+    "  col = mix(col, vec3(1.0, 0.97, 0.85), smoothstep(0.78, 1.0, heat));",
+    "  float a = clamp(body * (0.5 + n * 0.9), 0.0, 1.0) * smoothstep(0.0, 0.05, t) * uAlpha;",
+    "  gl_FragColor = vec4(col * (0.8 + 0.8 * heat), a);",
+    "}"
+  ].join("\n");
+  var FLAME_COLS = { orange: [[1.0, 0.3, 0.04], [1.0, 0.82, 0.38]], blue: [[0.12, 0.3, 1.0], [0.7, 0.9, 1.0]], green: [[0.15, 0.85, 0.1], [0.8, 1.0, 0.5]], purple: [[0.55, 0.15, 1.0], [1.0, 0.7, 1.0]] };
+  var cjets = [], cjetIdx = 0;
+  for (var cji = 0; cji < 32; cji++) {
+    var cmat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uSeed: { value: 0 }, uAlpha: { value: 1 }, uCold: { value: new THREE.Vector3(1, 0.3, 0.04) }, uHot: { value: new THREE.Vector3(1, 0.82, 0.38) } },
+      vertexShader: CONE_VS, fragmentShader: CONE_FS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    var cm = new THREE.Mesh(CONE_GEO, cmat); cm.visible = false; cm.frustumCulled = false; cm.rotation.order = "YZX"; scene.add(cm);
+    cjets.push({ g: cm, m: cmat, life: 0, max: 1, len: 2, wid: 0.8, sd: 1, ox: 0, oy: 0, oz: 0, spread: 0, phase: 0 });
+  }
+  function setConeColor(cj, id) { var c = FLAME_COLS[id] || FLAME_COLS.orange; cj.m.uniforms.uCold.value.set(c[0][0], c[0][1], c[0][2]); cj.m.uniforms.uHot.value.set(c[1][0], c[1][1], c[1][2]); }
+
   /* flame colours: the orange atlas is recoloured once per colour by remixing the RGB channels */
   var FLAME_TEX = {};
   function flameTexFor(id) {
@@ -1179,6 +1287,12 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     ex.tips.forEach(function (tp) {
       var sd = tp.x >= 0 ? 1 : -1;
       if (!showFlame) { /* a pop with no visible flame: just sparks, smoke and sound */ }
+      else if (cjets.length) {
+        var cj = cjets[cjetIdx++ % cjets.length];
+        cj.life = cj.max = 0.16 + Math.random() * 0.2; cj.sd = sd; cj.len = (2.0 + Math.random() * 2.0) * size; cj.wid = cj.len * 0.5 * (0.85 + Math.random() * 0.3);
+        cj.ox = tp.x; cj.oy = tp.y; cj.oz = tp.z; cj.spread = (Math.random() - 0.5) * 0.1; cj.phase = Math.random() * 6.28;
+        cj.m.uniforms.uSeed.value = Math.random(); setConeColor(cj, nitro ? "blue" : FXT.color); cj.g.visible = true;
+      }
       else if (flameAtlas && pjets.length) {
         var pj = pjets[pjetIdx++ % pjets.length]; pj.m.map = flameTexFor(nitro ? "blue" : FXT.color); pj.cm.color.setHex(nitro ? 0xd8ecff : 0xfff0c0);
         pj.life = pj.max = 0.16 + Math.random() * 0.2; pj.sd = sd; pj.len = (1.7 + Math.random() * 1.8) * size; pj.wid = pj.len * 0.52 * (0.85 + Math.random() * 0.3); pj.cm.map = pj.m.map; pj.fm.map = pj.m.map; pj.fbRot = (Math.random() - 0.5) * 1.1; pj.phase = Math.random() * 6.28;
@@ -1254,6 +1368,22 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       j.g.rotation.y = S.h + Math.PI / 2 + j.sd * 0.08 + j.spread; j.g.rotation.z = 0.06 + j.spread * 0.4;
       j.g.scale.set(j.len * grow * shrink * flick, j.wid * (0.75 + 0.45 * grow), 1);
       j.m.uniforms.uTime.value = fireTime; j.m.uniforms.uLife.value = Math.min(1, (1 - tt * tt) * 1.15);
+    }
+    for (var cq = 0; cq < cjets.length; cq++) {        // 3D flames: straight out of the pipe, no curl upward
+      var cj2 = cjets[cq];
+      if (cj2.life <= 0) continue;
+      cj2.life -= dt;
+      if (cj2.life <= 0) { cj2.g.visible = false; continue; }
+      var ct = 1 - cj2.life / cj2.max, cgrow = Math.min(1, ct * 4.5), cshr = 1 - 0.45 * Math.max(0, ct - 0.55) / 0.45, cfl = 0.86 + Math.random() * 0.3;
+      cj2.g.position.set(S.x + fxx * cj2.oz + lxx * cj2.ox, S.y + cj2.oy, S.z + fzz * cj2.oz + lzz * cj2.ox);
+      cj2.g.rotation.y = S.h + Math.PI / 2 + cj2.sd * 0.05 + cj2.spread + Math.sin(fireTime * 38 + cj2.phase) * 0.04;
+      cj2.g.rotation.z = 0.03 + cj2.spread * 0.3;
+      var cdx2 = camera.position.x - cj2.g.position.x, cdy2 = camera.position.y - cj2.g.position.y, cdz2 = camera.position.z - cj2.g.position.z, cdl = Math.sqrt(cdx2 * cdx2 + cdy2 * cdy2 + cdz2 * cdz2) + 0.001;
+      var ccos = Math.max(0, (-fxx * cdx2 - fzz * cdz2) / cdl), clenK = 1 - 0.3 * clamp((ccos - 0.8) / 0.2, 0, 1);   // seen from straight behind it is only slightly shortened
+      var cl = cj2.len * clenK * cgrow * cshr * cfl, cw = cj2.wid * 0.9 * (0.8 + 0.3 * cgrow) * cfl;
+      cj2.g.scale.set(cl, cw, cw);
+      cj2.m.uniforms.uTime.value = fireTime;
+      cj2.m.uniforms.uAlpha.value = Math.min(1, (1 - ct * ct) * 1.3) * (0.3 + 0.7 * clamp((cdl - 1.6) / 3.0, 0, 1));
     }
     for (var pq = 0; pq < pjets.length; pq++) {         // photo flames: flip through the frames while they burn
       var pj2 = pjets[pq];
@@ -2159,7 +2289,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   showCar(0);
   requestAnimationFrame(frame);
-  window.__game = { applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
+  window.__game = { cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
 })();
 </script>
 
