@@ -240,7 +240,7 @@ var DRIFT = {
   EntryKick: 3.2,              // yaw kick (rad/s^2) that swings the rear out at the start of a drift
   EntryKickTime: 0.22,
   CountersteerStrength: 1.0,   // how hard the assist counter-steers
-  DriftSpeedRetention: 0.6,    // 0..1 how much speed the drift keeps (the assist adds a little push)
+  DriftSpeedRetention: 0.9,    // 0..1 how much speed the drift keeps (the assist adds a little push)
   SlideMomentum: 0.4,          // 0..1 how freely the car keeps flowing in its drift direction
   FlickKick: 1.1,              // extra swing when you flick from a left drift to a right drift
   HoldTimeMin: 0.1,            // after you let go of the steering the angle fades over this long (assist 0) ...
@@ -416,11 +416,11 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     JUMPS = [
       { name: "Kicker", s0: 110, ramp: 10, rise: 1.0, top: 2, land: 14, drop: 1.5 },
       { name: "Table top", s0: 215, ramp: 14, rise: 2.2, top: 12, land: 20, drop: 2.6 },
-      { name: "Big air", s0: 830, ramp: 18, rise: 3.4, top: 18, land: 32, drop: 4.6 },
+      { name: "Big air", s0: 830, ramp: 18, rise: 3.4, top: 18, land: 46, drop: 5.6 },
       { name: "Step down", s0: 925, ramp: 12, rise: 1.8, top: 6, land: 22, drop: 4.2 },
       { name: "Double 1", s0: 1340, ramp: 14, rise: 2.4, top: 8, land: 18, drop: 2.9 },
       { name: "Double 2", s0: 1405, ramp: 14, rise: 2.4, top: 8, land: 22, drop: 3.2 },
-      { name: "MEGA JUMP", s0: 2090, ramp: 28, rise: 4.6, top: 12, land: 50, drop: 7.0 }
+      { name: "MEGA JUMP", s0: 2090, ramp: 28, rise: 4.6, top: 12, land: 66, drop: 8.6 }
     ];
     WHOOPS = [{ s0: 690, n: 5, lam: 16, A: 0.55 }, { s0: 1470, n: 3, lam: 15, A: 0.5 }];
     BOOSTPADS = [[75, 122, 0.8], [185, 227, 0.8], [785, 846, 1.9], [885, 937, 1.5], [1295, 1354, 1.6], [2040, 2116, 1.9]];   // [from s, to s, strength]
@@ -1638,7 +1638,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   function placeAt(i) {
     S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]);
-    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
+    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
     G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false];
     skidMarks[0].last = skidMarks[1].last = null;
   }
@@ -1652,11 +1652,18 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     return yy;
   }
   function physics(dt) {
+    /* nitrous / boost: hold the button. Works on the ground (needs gas) and in the air. */
+    NOS.on = !!inp.nos && NOS.max > 0 && NOS.tank > 0.05 && (S.air || S.thr > 0.5);
+    if (NOS.on) NOS.tank = Math.max(0, NOS.tank - dt); else if (NOS.max > 0 && !inp.nos) NOS.tank = Math.min(NOS.max, NOS.tank + NOS.rech * dt);
     if (S.air) {                         // in the air: no tyre grip, gravity acts in wallsAndScore(). You can swing the car a little with the steering.
       S.thr += ((inp.gas ? (inp.gasA === undefined ? 1 : inp.gasA) : 0) - S.thr) * Math.min(1, dt * 8);
       S.steer += clamp(inp.left - inp.right - S.steer, -6 * dt, 6 * dt);
       S.r += S.steer * 0.9 * dt; S.r *= 1 - 0.25 * dt;
       S.rpm += ((inp.gas ? REVLIM * 0.8 : 1500) - S.rpm) * Math.min(1, dt * 5);
+      if (NOS.on) {                      // boost in the air: thrust along the nose, so a nose-up car climbs and a nose-down car dives
+        var tpow = 11 + 10 * NOS.pow, pit = Math.atan(S.slopeS || 0), hs0 = Math.sin(S.h), hc0 = Math.cos(S.h), sp0 = Math.hypot(S.vx, S.vz);
+        if (sp0 < 60) { S.vx += hs0 * Math.cos(pit) * tpow * dt; S.vz += hc0 * Math.cos(pit) * tpow * dt; S.vy -= Math.sin(pit) * tpow * dt; }
+      }
       S.h += S.r * dt;
       var ahs = Math.sin(S.h), ahc = Math.cos(S.h);
       S.u = S.vx * ahs + S.vz * ahc; S.v = S.vx * ahc - S.vz * ahs;
@@ -1721,10 +1728,12 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     if (driftOn) {
       var minA = DR.TargetDriftAngleMin * 0.01745, maxA = DR.TargetDriftAngleMax * 0.01745, maxD = DR.MaxDriftAngle * 0.01745;
       var angT = minA + (maxA - minA) * clamp(0.55 * S.thr + 0.45 * S.holdS, 0, 1);    // more gas = wider angle, more steering = wider angle
+      angT *= clamp((spTot - 5) / 9, 0.2, 1);                                           // slow: ask for less angle so the car does not spin
       var bt = -S.driftDir * angT;
       if (aBeta > maxD) bt = (beta < 0 ? -1 : 1) * maxA * 0.5;                        // over the limit: pull back gently
       var overA = (beta * bt > 0 && aBeta > Math.abs(bt)) ? aBeta - Math.abs(bt) : 0;                         // beyond the target angle: counter-steer harder
-      var dAssist = clamp(DRIFTK * DR.CountersteerStrength * (beta - bt) * (1 + 2.5 * clamp(overA / 0.12, 0, 1)) - 0.06 * S.r * DR.CountersteerStrength, -0.72, 0.72);
+      S.bdF = (S.bdF || 0) + (((beta - (S.betaPrev === undefined ? beta : S.betaPrev)) / Math.max(dt, 1e-4)) - (S.bdF || 0)) * Math.min(1, dt * 12);   // smoothed rate of change of the angle
+      var dAssist = clamp(DRIFTK * DR.CountersteerStrength * (beta - bt) * (1 + 2.5 * clamp(overA / 0.12, 0, 1)) + 0.45 * DR.CountersteerStrength * S.bdF - 0.06 * S.r * DR.CountersteerStrength, -0.72, 0.72);   // + damping so the angle settles instead of swinging
       var dPlayer = clamp(S.steer * dmax, -0.62, 0.62);
       var wA = Math.sqrt(asst);                                                         // how much of the steering the assist owns
       if (aBeta > maxA) wA = Math.max(wA, asst * clamp(0.6 + (aBeta - maxA) / 0.15, 0, 1));   // outside the target range the assist takes over
@@ -1733,6 +1742,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       var assist = u > 3 ? clamp(Math.atan2(v + A * S.r, u) * ASSIST * (1 + 1.3 * Math.abs(S.steer)), -0.5, 0.5) : 0;
       S.delta = clamp(S.steer * dmax + assist, -0.62, 0.62);
     }
+    S.betaPrev = beta;
     var cd = Math.cos(S.delta), sd = Math.sin(S.delta);
 
     /* engine, gearbox */
@@ -1755,8 +1765,6 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     } else TB.cur = 0;
     var tbM = 1 + TB.gain * TB.cur * clamp((rpm - 2500) / 3500, 0, 1);
     /* nitrous: hold N, limited tank that recharges when you let go */
-    NOS.on = !!inp.nos && NOS.max > 0 && NOS.tank > 0.05 && S.thr > 0.5;
-    if (NOS.on) NOS.tank = Math.max(0, NOS.tank - dt); else if (NOS.max > 0 && !inp.nos) NOS.tank = Math.min(NOS.max, NOS.tank + NOS.rech * dt);
     var Td = rpm > REVLIM ? 0 : torque(rpm * 7400 / REVLIM) * thrOut * ENG * (1 + 0.22 * dgS) * tbM * (NOS.on ? 1 + NOS.pow : 1);
     var Fdrive = Td * ratio * 0.88 / RW;
     if (rev > 0) Fdrive = -rev * 5200 * (Math.abs(u) > 9 ? 0 : 1);
@@ -1788,6 +1796,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     if (DRIVE_F > 0.6) rearK += (1 - rearK) * 0.5;                                                     // front-wheel-drive cars drift less
     rearK *= 1 - 0.06 * S.thr * dgS;
     rearK += (DR.DonutRearGrip - rearK) * S.dn;                                                          // donut: rear tyres spin                                                                   // more gas = looser rear = wider angle
+    rearK += (1 - rearK) * clamp((12 - spTot) / 6, 0, 0.6) * dgS;                                       // slow and sideways: the rear grips more so the car does not spin
     rearK += (DR.NormalRearGrip - rearK) * clamp((aBeta - DR.MaxDriftAngle * 0.01745) / 0.35, 0, 1) * (0.3 + 0.7 * asst);   // past the max angle the rear hooks up again
     var maxR = MUR * WET * dfk * Fzr * rearK;
     var Fxr = Fdrive * (1 - DRIVE_F) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
@@ -1804,9 +1813,10 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     }
 
     /* resistance */
-    var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5);
-    var keep = M * G0 * 0.22 * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * thrOut;   // drift speed retention
-    var Fx = Fxbf + Fxr - Fres + keep + (NOS.on ? M * (3 + 9 * NOS.pow) : 0) + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr;
+    var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5) + (S.off ? 0.28 * M * G0 * sat(u / 1.0) : 0);   // grass drags hard
+    var keep = (inp.gas && spTot < 34) ? M * G0 * 0.4 * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
+    var kvx = spTot > 0.5 ? u / spTot : 1, kvy = spTot > 0.5 ? v / spTot : 0;     // the retention push acts along the direction of travel, so it keeps speed without changing the slide angle
+    var Fx = Fxbf + Fxr - Fres + keep * kvx + (NOS.on ? M * (3 + 9 * NOS.pow) : 0) + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr + keep * kvy;
     var Mz = A * Fybf - B * Fyr - 700 * S.r - (Math.abs(beta) > 0.9 ? 1800 * S.r : 0) - 1500 * S.r * dgS * (1 - 0.3 * DR.SlideMomentum) - (driftOn && Math.abs(S.r) > 1.2 ? 4000 * S.r * (Math.abs(S.r) - 1.2) : 0);
 
     S.u += (Fx / M + v * S.r) * dt;
@@ -1846,7 +1856,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var wi = nearestFrom(S.x, S.z, S.idx);
     S.idx = wi;
     var dx = S.x - PX[wi], dz = S.z - PZ[wi], d = Math.hypot(dx, dz), lim = HW - 1.1;
-    if (d > lim) {
+    if (S.off && d < HW - 1.5) { S.off = false; toast("Back on the road", "good"); }
+    if (d > lim && !S.air && !S.off) {          // the barrier: it stops a car on the ground, but a flying car can go over it
       var nx = dx / d, nz = dz / d, over = d - lim;
       S.x -= nx * over; S.z -= nz * over;
       if (Math.hypot(S.vx, S.vz) > 7) sparkBurst(S.x + nx * 0.9, S.z + nz * 0.9, nx, nz, over > 0.05 ? 7 : 3);
@@ -1866,32 +1877,49 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var proj = (S.x - PX[wi]) * TX[wi] + (S.z - PZ[wi]) * TZ[wi], yy = Y[wi];
     if (proj >= 0 && wi < N - 1) yy = lerp(Y[wi], Y[wi + 1], Math.min(proj / SP, 1));
     else if (proj < 0 && wi > 0) yy = lerp(Y[wi], Y[wi - 1], Math.min(-proj / SP, 1));
-    S.gY = yy;
+    var offRoad = d > HW + 0.3, gy = (S.off || (S.air && offRoad)) ? terrainH(S.x, S.z) : yy;     // grass height when you are outside the road
+    S.gY = gy;
     var tdt = Math.max(dt, 0.001), spH = Math.hypot(S.vx, S.vz);
     if (!S.air) {
-      // vertical acceleration the road would need to give the car to stay on it. If it is more negative than -g (a crest or a lip) the car takes off.
-      var dd = Math.max(spH * tdt, 0.7), ux = spH > 0.1 ? S.vx / spH : 0, uz = spH > 0.1 ? S.vz / spH : 0;
-      var yF = groundAt(S.x + ux * dd, S.z + uz * dd, wi), yBk = groundAt(S.x - ux * dd, S.z - uz * dd, wi);
-      var accG = (yF - 2 * yy + yBk) / (dd * dd) * spH * spH, vGround = (yy - yBk) / dd * spH;          // the climb rate on the way up the ramp is the launch speed
-      if (spH > 7 && accG < -G0 * 0.9 && !G.holding) {
-        S.air = true; S.vy = clamp(vGround, -40, 40); S.airT = 0; S.ax0 = S.x; S.az0 = S.z; S.y = yy;
-      } else { S.y = yy; S.gv = vGround; }
-      if (BOOST[wi] && S.u > 0 && S.u < 46) { S.u += 9 * (BOOST[wi] / 10) * dt; if (!S.onPad) { S.onPad = true; toast("BOOST", "good"); } } else if (!BOOST[wi]) S.onPad = false;
+      if (S.off) {                                                  // driving on the grass after flying off the track: heavy drag, then you are put back on the road
+        S.y = gy; S.slope = 0; S.offT = (S.offT || 0) + dt;
+        if (S.offT > 3.2 || d > 90) {
+          var keepH = S.h; placeAt(wi); S.h = keepH; S.u = 9; S.vx = Math.sin(keepH) * 9; S.vz = Math.cos(keepH) * 9; S.off = false; toast("Back on track", "good");
+        }
+      } else {
+        // vertical acceleration the road would need to give the car to stay on it. If it is more negative than -g (a crest or a lip) the car takes off.
+        var dd = Math.max(spH * tdt, 0.7), ux = spH > 0.1 ? S.vx / spH : 0, uz = spH > 0.1 ? S.vz / spH : 0;
+        var yF = groundAt(S.x + ux * dd, S.z + uz * dd, wi), yBk = groundAt(S.x - ux * dd, S.z - uz * dd, wi);
+        var accG = (yF - 2 * yy + yBk) / (dd * dd) * spH * spH, vGround = (yy - yBk) / dd * spH;          // the climb rate on the way up the ramp is the launch speed
+        if (spH > 7 && accG < -G0 * 0.9 && !G.holding) {
+          S.air = true; S.vy = clamp(vGround, -40, 40); S.airT = 0; S.ax0 = S.x; S.az0 = S.z; S.y = yy;
+        } else { S.y = yy; S.gv = vGround; }
+        if (BOOST[wi] && S.u > 0 && S.u < 46) { S.u += 9 * (BOOST[wi] / 10) * dt; if (!S.onPad) { S.onPad = true; toast("BOOST", "good"); } } else if (!BOOST[wi]) S.onPad = false;
+      }
     } else {
       S.vy -= G0 * tdt; S.y += S.vy * tdt; S.airT += tdt;
       S.slope = clamp(-S.vy / Math.max(spH, 3), -1.2, 1.2);       // nose follows the flight path
-      if (S.y <= yy) {                                              // landing
-        var ddL = Math.max(spH * tdt, 0.7), nyy2 = groundAt(S.x + (spH > 0.1 ? S.vx / spH : 0) * ddL, S.z + (spH > 0.1 ? S.vz / spH : 0) * ddL, wi), gvL = clamp((nyy2 - yy) / ddL * spH, -40, 40), impact = Math.max(0, gvL - S.vy);
-        S.air = false; S.y = yy; S.gv = gvL;
-        var loss = clamp(impact * 0.01, 0, 0.3);
+      if (S.y <= gy) {                                              // landing
+        var ddL = Math.max(spH * tdt, 0.7), lx2 = S.x + (spH > 0.1 ? S.vx / spH : 0) * ddL, lz2 = S.z + (spH > 0.1 ? S.vz / spH : 0) * ddL;
+        var nyy2 = offRoad ? terrainH(lx2, lz2) : groundAt(lx2, lz2, wi), gvL = clamp((nyy2 - gy) / ddL * spH, -40, 40), impact = Math.max(0, gvL - S.vy);
+        S.air = false; S.y = gy; S.gv = gvL;
+        // how good was the landing? 1) steep fall  2) car pointing a different way than it is travelling  3) nose/tail not matching the ground slope
+        var travel = Math.atan2(S.vx, S.vz), dAng = angDiff(S.h, travel), psi = Math.abs(dAng);
+        var mism = Math.abs(Math.atan(S.slopeS) - Math.atan(-(nyy2 - gy) / ddL));
+        var lossV = clamp((impact - 5) * 0.012, 0, 0.25), lossA = psi > 0.3 ? clamp((Math.sin(Math.min(psi, 1.57)) - 0.25) * 0.7, 0, 0.55) : 0, lossP = clamp((mism - 0.3) * 0.8, 0, 0.25);
+        var loss = clamp(lossV + lossA + lossP + (offRoad ? 0.3 : 0), 0, 0.8);
+        G.lastLand = { impact: +impact.toFixed(1), psi: +psi.toFixed(2), mism: +mism.toFixed(2), lossV: +lossV.toFixed(2), lossA: +lossA.toFixed(2), lossP: +lossP.toFixed(2), sp: Math.round(spH * 3.6) };
         S.vx *= 1 - loss; S.vz *= 1 - loss; S.u *= 1 - loss; S.v *= 1 - loss;
-        if (impact > 3) { G.hit = Math.min(1, impact / 16); bump(G.hit); }
-        var dist = Math.hypot(S.x - S.ax0, S.z - S.az0);
-        if (S.airT > 0.45 && dist > 8) {
-          var pts = Math.round(S.airT * 120 + dist * 4), sideways = Math.abs(angDiff(S.h, Math.atan2(S.vx, S.vz))) > 0.5;
+        if (psi > 0.5) S.r += Math.sign(dAng) * Math.min(psi, 1.2) * 1.2;                      // a sideways landing makes the car swing
+        if (impact > 3 || loss > 0.15) { G.hit = Math.min(1, Math.max(impact / 16, loss * 1.5)); bump(G.hit); }
+        if (G.chain > 0 && loss > 0.3) { G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; }
+        var dist = Math.hypot(S.x - S.ax0, S.z - S.az0), pct = Math.round(loss * 100);
+        if (offRoad) { S.off = true; S.offT = 0; toast("OFF THE TRACK! Steer back to the road (-" + pct + "% speed)", "bad"); }
+        else if (S.airT > 0.45 && dist > 8) {
+          var clean = loss < 0.08, pts = Math.round((S.airT * 120 + dist * 4) * (clean ? 1.5 : loss > 0.3 ? 0.3 : 1));
           G.total += pts; if (G.total > G.best) { G.best = G.total; saveBest(); }
-          toast("AIR " + S.airT.toFixed(1) + " s · " + Math.round(dist) + " m   +" + pts + (sideways ? "  (sideways landing)" : impact < 6 ? "  smooth!" : ""), "good");
-        }
+          toast("AIR " + S.airT.toFixed(1) + " s · " + Math.round(dist) + " m   +" + pts + (clean ? "  PERFECT landing" : lossA > 0.15 ? "  sideways landing -" + pct + "% speed" : lossP > 0.1 ? "  nose-dive landing -" + pct + "% speed" : loss > 0.15 ? "  hard landing -" + pct + "% speed" : ""), loss > 0.3 ? "bad" : "good");
+        } else if (loss > 0.15) toast("Rough landing -" + pct + "% speed", "bad");
       }
     }
     S.slopeS += (S.slope - S.slopeS) * (S.air ? 0.08 : 0.15);
