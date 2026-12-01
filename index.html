@@ -237,9 +237,9 @@
 var DRIFT = {
   DriftAssistStrength: 0.7,    // 0 = pure physics, 1 = full arcade help (also the slider in the menu, and [ ] keys)
   MinDriftSpeed: 8.5,          // no drift below this speed (about 30 km/h) so the car never spins at low speed
-  TargetDriftAngleMin: 25,     // the assist keeps the drift angle between these two values
-  TargetDriftAngleMax: 62,     // full steering + full gas = this wide (almost sideways)
-  MaxDriftAngle: 95,           // above this the car is gently pulled back instead of spinning
+  TargetDriftAngleMin: 22,     // the assist keeps the drift angle between these two values
+  TargetDriftAngleMax: 44,     // full steering + full gas = this wide (a clean, controlled drift angle like a real drift car)
+  MaxDriftAngle: 75,           // above this the car is gently pulled back instead of spinning
   EndAngle: 8,                 // drift ends when the angle stays under this for EndAngleTime
   EndAngleTime: 0.35,
   NormalRearGrip: 1.0,         // multiplier on the rear tyre grip normally
@@ -1803,7 +1803,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var beta = Math.atan2(v, Math.max(Math.abs(u), 1)), aBeta = Math.abs(beta), aS = Math.abs(S.steer);
     // spin guard: how close is the car to looping out? 0 = fine, 1 = about to spin
     var spTot0 = Math.hypot(u, v);
-    var gOver = DR.SpinGuard * Math.min(1, clamp((aBeta - 1.3) / 0.3, 0, 1) + clamp((Math.abs(S.r) - 3.2) / 1.2, 0, 1));
+    var gOver = DR.SpinGuard * Math.min(1, clamp((aBeta - 1.15) / 0.3, 0, 1) + clamp((Math.abs(S.r) - 3.2) / 1.2, 0, 1));
     if (spTot0 < 5 || (S.dn || 0) > 0.3) gOver = 0;                                    // no guard in a donut or when almost stopped
     S.gOver = gOver;
     // brake-tap detector: a short brake press opens a window for a sharp turn
