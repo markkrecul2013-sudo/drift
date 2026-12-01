@@ -244,8 +244,8 @@ var DRIFT = {
   TargetDriftAngleMin: 28,     // the assist keeps the drift angle between these two values
   TargetDriftAngleMax: 48,     // full steering + full gas = this wide (a clean, controlled drift angle like a real drift car)
   MaxDriftAngle: 75,           // above this the car is gently pulled back instead of spinning
-  EndAngle: 8,                 // drift ends when the angle stays under this for EndAngleTime
-  EndAngleTime: 0.35,
+  EndAngle: 4,                 // drift ends when the angle stays under this for EndAngleTime
+  EndAngleTime: 1.0,
   NormalRearGrip: 1.0,         // multiplier on the rear tyre grip normally
   RearGripDuringDrift: 0.62,   // multiplier on the rear tyre grip while drifting (front grip stays high)
   FrontGripBoost: 0.14,        // a little extra front grip in a drift so steering keeps working
@@ -255,10 +255,10 @@ var DRIFT = {
   EntryKickTime: 0.22,
   CountersteerStrength: 1.0,   // how hard the assist counter-steers
   DriftSpeedRetention: 1.0,    // 0..1 how much speed the drift keeps (the assist adds a little push)
-  SlideMomentum: 0.5,          // 0..1 how freely the car keeps flowing in its drift direction
+  SlideMomentum: 0.8,          // 0..1 how freely the car keeps flowing in its drift direction
   FlickKick: 1.1,              // extra swing when you flick from a left drift to a right drift
-  HoldTimeMin: 0.1,            // after you let go of the steering the angle fades over this long (assist 0) ...
-  HoldTimeMax: 1.4,            // ... and this long (assist 1)
+  HoldTimeMin: 1.0,            // after you let go of the steering the angle fades over this long (assist 0) ...
+  HoldTimeMax: 3.5,            // ... and this long (assist 1)
   BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
   BrakeTapWindow: 0.7,         // after a tap you have this long to turn sharply to start the drift
   BrakeTapSteer: 0.45,         // how sharply you must turn after the tap
@@ -2121,7 +2121,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
       S.bdF = (S.bdF || 0) + (((beta - (S.betaPrev === undefined ? beta : S.betaPrev)) / Math.max(dt, 1e-4)) - (S.bdF || 0)) * Math.min(1, dt * 12);   // smoothed rate of change of the angle
       var dAssist = clamp(DRIFTK * DR.CountersteerStrength * (beta - bt) * (1 + 2.5 * clamp(overA / 0.12, 0, 1)) + 0.45 * DR.CountersteerStrength * S.bdF - 0.06 * S.r * DR.CountersteerStrength, -0.85, 0.85);   // + damping so the angle settles instead of swinging
       var dPlayer = clamp(S.steer * dmax, -0.8, 0.8);
-      var wA = Math.sqrt(asst);                                                         // how much of the steering the assist owns
+      var wA = Math.min(Math.sqrt(asst), 0.84);                                                         // how much of the steering the assist owns
       if (aBeta > maxA) wA = Math.max(wA, asst * clamp(0.6 + (aBeta - maxA) / 0.15, 0, 1));   // outside the target range the assist takes over
       S.delta = dPlayer + (dAssist - dPlayer) * wA;                                    // 0 = you steer, 1 = full assist
     } else {
