@@ -50,7 +50,7 @@
   #nosBar { width: 160px; height: 7px; margin: 5px auto 0; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
   #nosFill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #3b7bff, #8fd0ff); transition: width 0.1s; }
   #nosFill.on { background: linear-gradient(90deg, #8fd0ff, #ffffff); box-shadow: 0 0 10px #6ab4ff; }
-  .maprow { display: flex; gap: 8px; margin-bottom: 8px; }
+  .maprow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
   .mapbtn { flex: 1; text-align: left; font: inherit; color: var(--fg); background: rgba(14, 17, 30, 0.7); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
   .mapbtn b { display: block; font-size: 15px; letter-spacing: 0.03em; } .mapbtn small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.3; }
   .mapbtn.on { border-color: var(--accent); background: rgba(255, 178, 61, 0.14); } .mapbtn:hover { border-color: var(--accent); }
@@ -181,6 +181,7 @@
       <p class="tagline" id="mapTag">2.3 km of mountain road and six hairpins. Hold the angle, bank the points.</p>
       <div class="label">Map</div>
       <div class="maprow" id="mapRow"></div>
+      <div id="timeWrap" hidden><div class="label">Time of day</div><div class="moderow" id="timeRow"></div></div>
       <div class="label">Selected car</div>
       <div class="carname" id="carName">Loading…</div>
       <div class="carsub" id="carSub"></div>
@@ -211,11 +212,14 @@
           <b>Drift mode</b><span>Easy / Medium (heat) / Standard (delay) / Hard, chosen in the menu</span>
           <b>Controller</b><span>Stick steers, triggers gas/brake, A handbrake, X drift</span>
           <b>H</b><span>Rev the engine (flames at the limiter)</span>
+          <b>X</b><span>Clutch kick (burst of rear wheel spin)</span>
+          <b>Y</b><span>Road: map / wet / dirt / snow / ice</span>
+          <b>`</b><span>Show drift angle and speed (debug)</span>
           <b>G C V M R</b><span>Garage, paint, camera, sound, reset</span>
           <b>T Q P</b><span>Rain, quality, pause</span>
         </div>
       </details>
-      <details class="help"><summary>Model credits</summary><p class="credit">Drift scoring modes ported from "Real Drift Manager" by ALIyerEdon (OpenGameAsset.net; check its licence before sharing the game). Supra model: "Toyota Supra DEKZTRAX [34]" by TRINIKZ, CC BY-NC 4.0 (credit required, non-commercial). "lamborghini huracan gt3 evo2" by Kevin Love (Sketchfab), CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licence</a>). The other car models were supplied by the player; check each model's own licence before sharing or selling anything.</p></details>
+      <details class="help"><summary>Model credits</summary><p class="credit">"Cougar Circuit Drift Track" by HRacing (Sketchfab), CC BY-NC 4.0. "Drift Race Track Free" (Sketchfab / usdz, check its licence). Drift scoring modes ported from "Real Drift Manager" by ALIyerEdon (OpenGameAsset.net; check its licence before sharing the game). Supra model: "Toyota Supra DEKZTRAX [34]" by TRINIKZ, CC BY-NC 4.0 (credit required, non-commercial). "lamborghini huracan gt3 evo2" by Kevin Love (Sketchfab), CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licence</a>). "Toyota GR Supra GT300" and "Toyota Supra MK4 2JZ" (vecarz.com), CC BY 4.0. "1965-2002 Rally Cars" by supercarmodels, CC BY 4.0. "2024 Porsche 992 GT3 R" by Dave Love (Sketchfab), CC BY 4.0. "Rhp Bell HP77 Driver F1" driver model, CC BY-NC-SA 4.0 (non-commercial, share-alike). Nissan GT-R R35 LB Works and Nismo models: check their own licences. The other car models were supplied by the player; check each model's own licence before sharing or selling anything.</p></details>
     </div>
     <div class="carstrip">
       <button class="arrow" id="prevCar" type="button" aria-label="Previous car">◀</button>
@@ -258,13 +262,34 @@ var DRIFT = {
   BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
   BrakeTapWindow: 0.7,         // after a tap you have this long to turn sharply to start the drift
   BrakeTapSteer: 0.45,         // how sharply you must turn after the tap
-  DriftPush: 0.45,             // strength of the push that keeps your speed in a slide
+  DriftPush: 0.55,             // strength of the push that keeps your speed in a slide
   SpinGuard: 0.85,             // 0..1 safety net: if the car swings past about 60 degrees or spins fast it is caught before it loops (works in any assist level)
   SteeringSmoothing: 0.5,      // 0 = snappy keyboard steering, 1 = very smooth
   DonutMaxSpeed: 15,           // donuts: hold drift button or handbrake + gas + full steering below this speed
   DonutRearGrip: 0.28,         // rear grip multiplier in a donut (low = the rear spins round the front)
-  DonutYaw: 7.0                // extra push (rad/s^2) that keeps the donut turning smoothly
+  DonutYaw: 7.0,               // extra push (rad/s^2) that keeps the donut turning smoothly
+  /* ---- tyres ---- */
+  FrontGrip: 1.0,              // multiplier on the front tyre grip (tune separately from the rear)
+  RearGrip: 1.0,               // multiplier on the rear tyre grip
+  PeakSlipAngle: 11.5,         // degrees of slip angle where a tyre gives its maximum grip (8-12 is realistic)
+  GripFalloff: 1.45,           // how the grip drops after the peak: higher = a sharper drop, lower = a gentler, smoother slide
+  /* ---- weight transfer ---- */
+  WeightTransferAmount: 1.0,   // 0 = no weight transfer, 1 = realistic, 2 = exaggerated (brake = front grip, gas = rear grip)
+  CenterOfMassHeight: 0,       // metres; 0 = use the car's own value. Lower = more stable
+  LateralTransferLoss: 0.10,   // grip lost to the weight moving to the outside wheels in hard corners
+  /* ---- drift control ---- */
+  HandbrakeGripMultiplier: 1.0,// 1 = rear wheels fully locked by the handbrake, lower = weaker handbrake
+  YawDamping: 1.0,             // damps the car's rotation so it does not spin too fast (0 = none, 2 = heavy)
+  DriftDragReduction: 0.3,     // 0..1 less drag while sliding so long drifts keep their speed
+  ClutchKickPower: 1.6,        // press X: a burst of extra rear wheel spin (0 = off)
+  LimitedSlipDiff: 0.3,        // 0 = open diff, 1 = locked: steadier power slides
+  DrivetrainType: "auto",      // "auto" = the car's own, or force "RWD", "AWD" or "FWD"
+  /* ---- surfaces and feedback ---- */
+  Surface: "auto",             // "auto" (the map decides), "asphalt", "wet", "dirt", "grass", "snow", "ice" (press Y to cycle)
+  ShowDebug: false             // drift angle / speed overlay (press ` or F3)
 };
+var SURFACES = { asphalt: 1.0, wet: 0.78, dirt: 0.82, grass: 0.55, snow: 0.5, ice: 0.28 };    // grip multiplier per surface (snow and ice are very slidy)
+var DRV_OVR = { RWD: 0, AWD: 0.35, FWD: 1 };
 try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_as)) DRIFT.DriftAssistStrength = Math.min(1, Math.max(0, _as)); } catch (e) {}
 (function () {
   "use strict";
@@ -275,11 +300,33 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function lerp(a, b, t) { return a + (b - a) * t; }
   function angDiff(a, b) { var d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
 
-  var DIRT = false;                       // the jump map is a bright desert dirt track, the drift map is a night mountain road
-  try { DIRT = localStorage.getItem("touge-map") === "jump"; } catch (e) {}
+  var DIRT = false, MAPKEY = "touge", MODELMAP = null;      // the jump map is a bright desert dirt track, the drift map a forest road (or night road)
+  try { MAPKEY = localStorage.getItem("touge-map") || "touge"; } catch (e) {}
+  if (MAPKEY === "cougar" || MAPKEY === "drifttrack") {      // tracks made from 3D models: the map file holds the model and a grid of ground heights, road surface and walls
+    try { var xhr = new XMLHttpRequest(); xhr.open("GET", "map_" + MAPKEY + ".json", false); xhr.send(); if (xhr.responseText && xhr.responseText.charAt(0) === "{") MODELMAP = JSON.parse(xhr.responseText); } catch (e) { MODELMAP = null; }
+    if (!MODELMAP) MAPKEY = "touge";
+  }
+  DIRT = MAPKEY === "jump";
+  var FREE = !!MODELMAP;                   // free-roam drift track from a model
+  var MG = null;                           // the model map grid
+  function b64bytes(b64) { var bin = atob(b64), n = bin.length, u = new Uint8Array(n); for (var q = 0; q < n; q++) u[q] = bin.charCodeAt(q); return u; }
+  if (FREE) MG = { x0: MODELMAP.x0, z0: MODELMAP.z0, cell: MODELMAP.cell, w: MODELMAP.w, h: MODELMAP.h, hmin: MODELMAP.hmin, hs: (MODELMAP.hmax - MODELMAP.hmin) / 65535, hq: new Uint16Array(b64bytes(MODELMAP.height).buffer), code: b64bytes(MODELMAP.code) };
+  function gridH(x, z) {                   // ground height under (x, z)
+    if (!MG) return 0;
+    var gx = (x - MG.x0) / MG.cell - 0.5, gz = (z - MG.z0) / MG.cell - 0.5, ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz;
+    ix = clamp(ix, 0, MG.w - 2); iz = clamp(iz, 0, MG.h - 2);
+    var a = MG.hq[iz * MG.w + ix], b = MG.hq[iz * MG.w + ix + 1], c = MG.hq[(iz + 1) * MG.w + ix], d = MG.hq[(iz + 1) * MG.w + ix + 1];
+    return MG.hmin + MG.hs * ((a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz);
+  }
+  function gridCode(x, z) {                // bits 0-1: 0 grass, 1 asphalt, 2 gravel; bit 7: wall
+    if (!MG) return 0;
+    var ix = Math.floor((x - MG.x0) / MG.cell), iz = Math.floor((z - MG.z0) / MG.cell);
+    if (ix < 0 || iz < 0 || ix >= MG.w || iz >= MG.h) return 128;      // the edge of the map is a wall
+    return MG.code[iz * MG.w + ix];
+  }
   var TIME = "day";                       // the mountain road can be a forest morning or the old night look
   try { TIME = localStorage.getItem("touge-time") === "night" ? "night" : "day"; } catch (e) {}
-  var FOREST = !DIRT && TIME === "day", NIGHT = !DIRT && TIME === "night", DAY = !NIGHT;
+  var FOREST = !DIRT && (TIME === "day" || FREE), NIGHT = !DIRT && !FREE && TIME === "night", DAY = !NIGHT;
   var SURF = DIRT ? 0.82 : 1;             // dirt has less grip than asphalt
   /* ================= renderer, scene ================= */
   var renderer = new THREE.WebGLRenderer({ antialias: !coarse, powerPreference: "high-performance" });
@@ -412,11 +459,12 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   /* ================= track ================= */
   /* ---------- maps: pick one in the menu (it is remembered and the page reloads with it) ---------- */
   var MAPS = {
+    cougar: { name: "Cougar Circuit", eyebrow: "Free roam circuit", tag: "A real winding drift circuit with barriers, gravel traps and hills. No lap, just drift.", info: "winding circuit · day" },
+    drifttrack: { name: "Drift Race Track", eyebrow: "Free roam circuit", tag: "A wide drift circuit with a big open paddock. Chain drifts for points.", info: "wide circuit + paddock" },
     touge: { name: "Touge Downhill", eyebrow: "Night downhill", tag: "2.3 km of mountain road and six hairpins. Hold the angle, bank the points.", info: "2.3 km · 6 hairpins · 177 m drop" },
     jump:  { name: "Sky Jump Park", eyebrow: "Desert dirt track", tag: "A bright desert dirt track: seven jumps, whoops, a double and a mega ramp. Hit the boost pads and fly.", info: "2.4 km dirt · 7 jumps · day" }
   };
-  var MAPID = "touge";
-  try { MAPID = localStorage.getItem("touge-map") || "touge"; } catch (e) {}
+  var MAPID = MAPKEY;
   if (!MAPS[MAPID]) MAPID = "touge";
   var MAPSUF = MAPID === "touge" ? "" : "-" + MAPID;     // best scores and ghost are saved per map
   var HW = 10.5;
@@ -430,7 +478,10 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
           [310, 340], [345, 380], [400, 395], [450, 385], [480, 350],                    // right sweeper
           [490, 300], [488, 200], [490, 100], [490, 0], [490, -100], [490, -200]];       // final straight: the mega jump
   }
-  for (var wk = 0; wk < (MAPID === "jump" ? 0 : 3); wk++) {
+  if (FREE) { var sdx = Math.sin(MODELMAP.start.h), sdz = Math.cos(MODELMAP.start.h); WP = [[MODELMAP.start.x - sdx * 30, MODELMAP.start.z - sdz * 30], [MODELMAP.start.x, MODELMAP.start.z], [MODELMAP.start.x + sdx * 30, MODELMAP.start.z + sdz * 30]]; }
+  var _sceneAdd = null;
+  if (FREE) { scene.add = function () {}; }                          // the procedural road, terrain and trees are not used on model maps
+  for (var wk = 0; wk < (MAPID === "jump" || FREE ? 0 : 3); wk++) {
     var z0 = 172 * wk;
     // two long diagonal runs joined by two hairpins of about 30 m radius
     WP.push([75, z0 + 10], [150, z0 + 18], [240, z0 + 28],
@@ -438,7 +489,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
             [150, z0 + 105], [75, z0 + 116],
             [40, z0 + 118], [19, z0 + 127], [10, z0 + 148], [19, z0 + 169], [40, z0 + 178]);
   }
-  if (MAPID !== "jump") WP.push([120, 536], [200, 552], [280, 566]);
+  if (MAPID !== "jump" && !FREE) WP.push([120, 536], [200, 552], [280, 566]);
   var curve = new THREE.CatmullRomCurve3(WP.map(function (q) { return new THREE.Vector3(q[0], 0, q[1]); }), false, "centripetal");
   var trackLen = curve.getLength();
   var N = Math.round(trackLen / 1.3), SP = trackLen / (N - 1);
@@ -843,6 +894,22 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     }
   }
 
+  if (FREE) delete scene.add;               // back to normal
+  var modelRoot = null;
+  if (FREE) {                              // the track model itself
+    try {
+      new THREE.GLTFLoader().parse(b64bytes(MODELMAP.glb).buffer, "", function (gltf) {
+        modelRoot = gltf.scene;
+        modelRoot.traverse(function (o) {
+          if (!o.isMesh) return;
+          var ms = Array.isArray(o.material) ? o.material : [o.material];
+          ms.forEach(function (m) { m.envMapIntensity = 0.25; if (m.transparent) { m.alphaTest = 0.5; m.transparent = false; m.depthWrite = true; m.side = THREE.DoubleSide; } if (m.roughness !== undefined) m.roughness = Math.max(m.roughness, 0.8); m.metalness = 0; });
+          o.receiveShadow = true; o.castShadow = true;
+        });
+        scene.add(modelRoot); MODELMAP.glb = null;
+      }, function (e) { if (window.console) console.error("track model failed", e); });
+    } catch (e) { if (window.console) console.error(e); }
+  }
   /* ================= cars: Supra-style and 350Z-style coupes ================= */
   var glassMat = new THREE.MeshStandardMaterial({ color: 0x07090f, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4 });
   var blackMat = new THREE.MeshStandardMaterial({ color: 0x0f1014, roughness: 0.55, metalness: 0.2 });
@@ -1178,7 +1245,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     yaris: { scale: 1.1, paints: [["White", 0xeceef2], ["Red", 0xb3151b], ["Blue", 0x1d3f9e], ["Yellow", 0xf2c318], ["Black", 0x15161b], ["Green", 0x2f9e44]] },
     m4gt3: { scale: 1.06, paints: [["Black", 0x08080a], ["White", 0xe9eaee], ["Red", 0xb8141c], ["Blue", 0x1c3f94], ["Orange", 0xff6a1a]] },
     eddie: { scale: 1.08, paints: [] }, brian: { scale: 1.08, paints: [] }, dababy: { scale: 1.1, paints: [] },
-    s14: { scale: 1.08, paints: [] }, supra2: { scale: 1.1, paints: [] }, antelope: { scale: 0.95, paints: [] }, huracan: { scale: 1.08, paints: [] }
+    s14: { scale: 1.08, paints: [] }, supra2: { scale: 1.1, paints: [] }, antelope: { scale: 0.95, paints: [] }, huracan: { scale: 1.08, paints: [] },
+    gt300: { scale: 1.06, paints: [] }, supra2jz: { scale: 1.1, paints: [] }, gtr_lb: { scale: 1.06, paints: [] }, gtr_nismo: { scale: 1.06, paints: [] }, p992: { scale: 1.06, paints: [] }, rally_quattro: { scale: 1.1, paints: [] }, rally_delta: { scale: 1.1, paints: [] }, rally_impreza: { scale: 1.1, paints: [] }, rally_celica: { scale: 1.1, paints: [] }, rally_cosworth: { scale: 1.1, paints: [] }, rally_rs200: { scale: 1.1, paints: [] }, rally_s4: { scale: 1.1, paints: [] }, rally_p205: { scale: 1.1, paints: [] }, rally_r5: { scale: 1.1, paints: [] }, rally_e30: { scale: 1.1, paints: [] }, rally_escort: { scale: 1.1, paints: [] }, rally_fiat131: { scale: 1.1, paints: [] }, rally_p911: { scale: 1.1, paints: [] }, rally_alpine: { scale: 1.1, paints: [] }, rally_fulvia: { scale: 1.1, paints: [] }
   };
   function buildGeneric(id, gltf) {
     var gd = GEN[id], root = gltf.scene, group = new THREE.Group(), bodyG = new THREE.Group();
@@ -1241,7 +1309,27 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     { id: "huracan", name: "Lamborghini Huracan GT3 Evo2", url: "car_huracan.json", build: genericLoader("huracan"), exhaust: [{ x: -0.31, y: 0.45, z: -1.98 }, { x: 0.31, y: 0.45, z: -1.98 }], tag: "Race-spec V10 with downforce", stats: { hp: 600, kg: 1290, drive: "RWD", grip: 10, drift: 6 }, phys: { M: 1290, hp: 600, muf: 1.6, mur: 1.74, downf: 0.7, cda: 0.9 } },
     { id: "antelope", name: "Toyota Antelope (Missile Truck)", url: "car_antelope.json", build: genericLoader("antelope"), exhaust: [], tag: "Military truck. Good luck drifting", stats: { hp: 560, kg: 3600, drive: "RWD", grip: 4, drift: 5 }, phys: { M: 3600, hp: 560, muf: 1.1, mur: 1.15, cda: 2.2 } },
     { id: "pigeon", name: "Ibishu Pigeon", url: "pigeon.json", build: addPigeon, exhaust: [], tag: "Three-wheeled kei truck", stats: { hp: 38, kg: 650, drive: "RWD", grip: 5, drift: 6 }, phys: { M: 650, hp: 38, muf: 1.2, mur: 1.3, cda: 1.7 } },
-    { id: "dababy", name: "DaBaby Car", url: "car_dababy.json", build: genericLoader("dababy"), exhaust: [], tag: "Meme machine", stats: { hp: 420, kg: 1300, drive: "RWD", grip: 6, drift: 8 }, phys: { M: 1300, hp: 420, muf: 1.3, mur: 1.4 } }
+    { id: "dababy", name: "DaBaby Car", url: "car_dababy.json", build: genericLoader("dababy"), exhaust: [], tag: "Meme machine", stats: { hp: 420, kg: 1300, drive: "RWD", grip: 6, drift: 8 }, phys: { M: 1300, hp: 420, muf: 1.3, mur: 1.4 } },
+    { id: "gt300", name: "Toyota GR Supra GT300", url: "car_gt300.json", build: genericLoader("gt300"), exhaust: [{ x: -0.5, y: 0.35, z: -2.25 }, { x: 0.5, y: 0.35, z: -2.25 }], tag: "Super GT race car", stats: { hp: 600, kg: 1200, drive: "RWD", grip: 9, drift: 7 }, phys: { M: 1200, hp: 600, muf: 1.55, mur: 1.68, downf: 0.5, cda: 0.9 } },
+    { id: "supra2jz", name: "Toyota Supra MK4 2JZ", url: "car_supra2jz.json", build: genericLoader("supra2jz"), exhaust: [{ x: -0.5, y: 0.35, z: -2.30 }, { x: 0.5, y: 0.35, z: -2.30 }], tag: "Purple 2JZ street build", stats: { hp: 700, kg: 1400, drive: "RWD", grip: 8, drift: 10 }, phys: { M: 1400, hp: 700, muf: 1.40, mur: 1.50, mur: 1.5 } },
+    { id: "gtr_lb", name: "Nissan GT-R R35 LB Works", url: "car_gtr_lb.json", build: genericLoader("gtr_lb"), exhaust: [{ x: -0.5, y: 0.35, z: -2.50 }, { x: 0.5, y: 0.35, z: -2.50 }], tag: "Tiger widebody GT-R", stats: { hp: 750, kg: 1750, drive: "AWD", grip: 9, drift: 6 }, phys: { M: 1750, hp: 750, drive_f: 0.35, muf: 1.45, mur: 1.58 } },
+    { id: "gtr_nismo", name: "Nissan GT-R R35 Nismo", url: "car_gtr_nismo.json", build: genericLoader("gtr_nismo"), exhaust: [{ x: -0.5, y: 0.35, z: -2.40 }, { x: 0.5, y: 0.35, z: -2.40 }], tag: "White Nismo track weapon", stats: { hp: 600, kg: 1720, drive: "AWD", grip: 9, drift: 6 }, phys: { M: 1720, hp: 600, drive_f: 0.35, muf: 1.45, mur: 1.58 } },
+    { id: "p992", name: "Porsche 992 GT3 R", url: "car_p992.json", build: genericLoader("p992"), exhaust: [{ x: -0.5, y: 0.35, z: -2.05 }, { x: 0.5, y: 0.35, z: -2.05 }], tag: "Rear-engined race car", stats: { hp: 565, kg: 1300, drive: "RWD", grip: 10, drift: 6 }, phys: { M: 1300, hp: 565, muf: 1.60, mur: 1.74, downf: 0.7, cda: 0.9 } },
+    { id: "rally_quattro", name: "Audi Quattro S1", url: "car_rally_quattro.json", build: genericLoader("rally_quattro"), exhaust: [], tag: "Group B rally legend", stats: { hp: 470, kg: 1090, drive: "AWD", grip: 8, drift: 8 }, phys: { M: 1090, hp: 470, drive_f: 0.45, muf: 1.35, mur: 1.45 } },
+    { id: "rally_delta", name: "Lancia Delta Integrale", url: "car_rally_delta.json", build: genericLoader("rally_delta"), exhaust: [], tag: "Martini rally champion", stats: { hp: 300, kg: 1230, drive: "AWD", grip: 8, drift: 8 }, phys: { M: 1230, hp: 300, drive_f: 0.45, muf: 1.35, mur: 1.45 } },
+    { id: "rally_impreza", name: "Subaru Impreza WRC", url: "car_rally_impreza.json", build: genericLoader("rally_impreza"), exhaust: [], tag: "Blue boxer rally car", stats: { hp: 300, kg: 1230, drive: "AWD", grip: 8, drift: 8 }, phys: { M: 1230, hp: 300, drive_f: 0.4, muf: 1.35, mur: 1.45 } },
+    { id: "rally_celica", name: "Toyota Celica GT-Four", url: "car_rally_celica.json", build: genericLoader("rally_celica"), exhaust: [], tag: "WRC turbo AWD", stats: { hp: 300, kg: 1250, drive: "AWD", grip: 8, drift: 8 }, phys: { M: 1250, hp: 300, drive_f: 0.4, muf: 1.35, mur: 1.45 } },
+    { id: "rally_cosworth", name: "Ford Sierra Cosworth", url: "car_rally_cosworth.json", build: genericLoader("rally_cosworth"), exhaust: [], tag: "RWD turbo rally brute", stats: { hp: 360, kg: 1150, drive: "RWD", grip: 7, drift: 9 }, phys: { M: 1150, hp: 360, muf: 1.32, mur: 1.40 } },
+    { id: "rally_rs200", name: "Ford RS200", url: "car_rally_rs200.json", build: genericLoader("rally_rs200"), exhaust: [], tag: "Mid-engined Group B", stats: { hp: 450, kg: 1180, drive: "AWD", grip: 8, drift: 8 }, phys: { M: 1180, hp: 450, drive_f: 0.4, muf: 1.35, mur: 1.45 } },
+    { id: "rally_s4", name: "Lancia S4", url: "car_rally_s4.json", build: genericLoader("rally_s4"), exhaust: [], tag: "Twincharged Group B", stats: { hp: 480, kg: 1000, drive: "AWD", grip: 8, drift: 8 }, phys: { M: 1000, hp: 480, drive_f: 0.45, muf: 1.35, mur: 1.45 } },
+    { id: "rally_p205", name: "Peugeot 205 T16", url: "car_rally_p205.json", build: genericLoader("rally_p205"), exhaust: [], tag: "Tiny Group B monster", stats: { hp: 430, kg: 960, drive: "AWD", grip: 8, drift: 8 }, phys: { M: 960, hp: 430, drive_f: 0.45, muf: 1.35, mur: 1.45 } },
+    { id: "rally_r5", name: "Renault 5 Turbo", url: "car_rally_r5.json", build: genericLoader("rally_r5"), exhaust: [], tag: "Mid-engined hot hatch", stats: { hp: 350, kg: 970, drive: "RWD", grip: 7, drift: 9 }, phys: { M: 970, hp: 350, muf: 1.30, mur: 1.40 } },
+    { id: "rally_e30", name: "BMW E30 M3 Rally", url: "car_rally_e30.json", build: genericLoader("rally_e30"), exhaust: [], tag: "Classic rally coupe", stats: { hp: 300, kg: 1100, drive: "RWD", grip: 7, drift: 9 }, phys: { M: 1100, hp: 300, muf: 1.32, mur: 1.42 } },
+    { id: "rally_escort", name: "Ford Escort RS1800", url: "car_rally_escort.json", build: genericLoader("rally_escort"), exhaust: [], tag: "Gravel-slaying RWD classic", stats: { hp: 250, kg: 960, drive: "RWD", grip: 7, drift: 10 }, phys: { M: 960, hp: 250, muf: 1.30, mur: 1.40 } },
+    { id: "rally_fiat131", name: "Fiat 131 Abarth", url: "car_rally_fiat131.json", build: genericLoader("rally_fiat131"), exhaust: [], tag: "Seventies rally hero", stats: { hp: 230, kg: 1050, drive: "RWD", grip: 6, drift: 10 }, phys: { M: 1050, hp: 230, muf: 1.28, mur: 1.38 } },
+    { id: "rally_p911", name: "Porsche 911 Rally", url: "car_rally_p911.json", build: genericLoader("rally_p911"), exhaust: [], tag: "Rear-engined rally sleeper", stats: { hp: 280, kg: 1060, drive: "RWD", grip: 7, drift: 9 }, phys: { M: 1060, hp: 280, muf: 1.32, mur: 1.34 } },
+    { id: "rally_alpine", name: "Renault Alpine A110", url: "car_rally_alpine.json", build: genericLoader("rally_alpine"), exhaust: [], tag: "Light rally dancer", stats: { hp: 190, kg: 800, drive: "RWD", grip: 7, drift: 9 }, phys: { M: 800, hp: 190, muf: 1.30, mur: 1.40 } },
+    { id: "rally_fulvia", name: "Lancia Fulvia HF", url: "car_rally_fulvia.json", build: genericLoader("rally_fulvia"), exhaust: [], tag: "Front-wheel-drive classic", stats: { hp: 115, kg: 900, drive: "FWD", grip: 6, drift: 5 }, phys: { M: 900, hp: 115, drive_f: 1, muf: 1.28, mur: 1.20 } }
   ];
   var GARAGE_BY_ID = {};
   GARAGE.forEach(function (d) { GARAGE_BY_ID[d.id] = d; d.queue = []; });
@@ -1251,9 +1339,37 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var ph = Object.assign({}, d.phys); if (entry.ab) { ph.A = entry.ab.A; ph.B = entry.ab.B; }
     entry.phys = ph; entry.group.visible = false;
     LOADED[id] = entry; d.loading = false;
+    attachDriver(entry);
     d.queue.splice(0).forEach(function (f) { f(entry); });
   }
+  /* ================= driver: an F1-style driver (Bell HP77 helmet) sits in every car ================= */
+  var DRV = { tpl: null, min: null, loading: false };
+  function attachDriver(entry) {
+    if (!DRV.tpl || entry.driver) return;
+    try {
+      var host = entry.bodyG || entry.group, g = DRV.tpl.clone(true), w = new THREE.Group();
+      var s = 0.8; w.add(g);
+      var bb = new THREE.Box3().setFromObject(host), halfW = (bb.max.x - bb.min.x) / 2;
+      var sideX = Math.min(0.45, Math.max(0.3, halfW * 0.34));
+      w.scale.setScalar(s);
+      w.position.set(sideX, 0.2 - DRV.min.y * s, -0.55 - DRV.min.z * s);
+      host.add(w); entry.driver = w;
+    } catch (e) { if (window.console) console.error("driver attach failed", e); }
+  }
+  function loadDriver() {
+    if (DRV.loading || !(THREE.GLTFLoader && window.fetch)) return; DRV.loading = true;
+    fetch("driver.json").then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)); }).then(function (j) {
+      var bin = atob(j.glb), u8 = new Uint8Array(bin.length); for (var q = 0; q < bin.length; q++) u8[q] = bin.charCodeAt(q);
+      new THREE.GLTFLoader().parse(u8.buffer, "", function (gltf) {
+        gltf.scene.traverse(function (o) { if (o.isMesh) { o.castShadow = false; if (o.material) o.material.envMapIntensity = 0.6; } });
+        var bx = new THREE.Box3().setFromObject(gltf.scene); DRV.min = bx.min.clone(); DRV.tpl = gltf.scene;
+        Object.keys(LOADED).forEach(function (k) { attachDriver(LOADED[k]); });
+      }, function (e) { if (window.console) console.error("driver parse failed", e); });
+    }).catch(function (e) { if (window.console) console.error("driver load failed", e); });
+  }
+  function driverVis(on) { Object.keys(LOADED).forEach(function (k) { if (LOADED[k].driver) LOADED[k].driver.visible = on; }); }
   function loadCar(id, cb) {
+    loadDriver();
     var d = GARAGE_BY_ID[id];
     if (LOADED[id]) { cb(LOADED[id]); return; }
     if (d.failed) { cb(null); return; }
@@ -1817,7 +1933,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   function sat(x) { return clamp(x, -1, 1); }
 
-  var GRIPK = 1.14;
+  var GRIPK = 1.14, SURFDYN = 1, lastFreeX = 0, lastFreeZ = 0;
   var BASE_PHYS = { M: 1450, A: 1.30, B: 1.35, hcg: 0.52, muf: 1.38, mur: 1.56, eng: 1.12, cda: 1.0, drive_f: 0, downf: 0 };
   function applyPhys(p) {
     p = Object.assign({}, BASE_PHYS, p || {});
@@ -1902,8 +2018,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     return bd > 1600 ? nearestGlobal(x, z) : bi;
   }
   function placeAt(i) {
-    S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]);
-    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
+    if (FREE) { S.x = MODELMAP.start.x; S.z = MODELMAP.start.z; S.h = MODELMAP.start.h; i = 0; lastFreeX = S.x; lastFreeZ = S.z; } else { S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]); }
+    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = FREE ? gridH(S.x, S.z) : Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
     G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false]; rdmReset();
     skidMarks[0].last = skidMarks[1].last = null;
   }
@@ -2040,22 +2156,28 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var tbM = 1 + TB.gain * TB.cur * clamp((rpm - 2500) / 3500, 0, 1);
     /* nitrous: hold N, limited tank that recharges when you let go */
     var Td = rpm > REVLIM ? 0 : torque(rpm * 7400 / REVLIM) * thrOut * ENG * (1 + 0.22 * dgS) * tbM * (NOS.on ? 1 + NOS.pow : 1);
+    var DRVF = (DR.DrivetrainType !== "auto" && DRV_OVR[DR.DrivetrainType] !== undefined) ? DRV_OVR[DR.DrivetrainType] : DRIVE_F;
     var Fdrive = Td * ratio * 0.88 / RW;
+    if (S.ck > 0) { S.ck -= dt; Fdrive = Math.max(Fdrive, torque(rpm * 7400 / REVLIM) * ENG * 0.7 * ratio * 0.88 / RW) * (1 + DR.ClutchKickPower * Math.min(1, S.ck / 0.15)); S.rpm = Math.max(S.rpm, REVLIM * 0.85); }
     if (rev > 0) Fdrive = -rev * 5200 * (Math.abs(u) > 9 ? 0 : 1);
     if (thrOut < 0.05 && rev === 0) Fdrive -= sat(u) * (250 + 70 * GEARS[S.gear]);
 
     /* axle loads with longitudinal transfer */
-    var Fzf = Math.max(M * G0 * B / L - S.ax * M * HCG / L, 0.2 * M * G0 * B / L);
-    var Fzr = Math.max(M * G0 * A / L + S.ax * M * HCG / L, 0.2 * M * G0 * A / L);
+    var HCGX = (DR.CenterOfMassHeight > 0 ? DR.CenterOfMassHeight : HCG) * DR.WeightTransferAmount;
+    var Fzf = Math.max(M * G0 * B / L - S.ax * M * HCGX / L, 0.2 * M * G0 * B / L);
+    var Fzr = Math.max(M * G0 * A / L + S.ax * M * HCGX / L, 0.2 * M * G0 * A / L);
     var BRK = 1.08 * M * G0 * BRKF, stopLim = M * Math.abs(u) / Math.max(dt, 1e-4) * 0.45;
 
     /* front tyre */
     var vf = v + A * S.r, vr = v - B * S.r;
     var wl = u * cd + vf * sd, wt = -u * sd + vf * cd;
+    CT = DR.GripFalloff; BT = Math.tan(Math.PI / (2 * CT)) / (DR.PeakSlipAngle * 0.01745);
+    var hcgE = (DR.CenterOfMassHeight > 0 ? DR.CenterOfMassHeight : HCG) * DR.WeightTransferAmount;
+    var COND = SURFACES[DR.Surface] || 1, latL = 1 - DR.LateralTransferLoss * DR.WeightTransferAmount * Math.min(1, Math.pow(Math.abs(S.ay) / (G0 * 1.4), 2)) * (hcgE / 0.52);
     var af = Math.atan2(wt, Math.sqrt(wl * wl + 0.8));
     var dfk = 1 + DOWNF * Math.min(u * u, 3600) / 3600 * 0.6;
-    var maxF = MUF * WET * dfk * Fzf * (1 + DR.FrontGripBoost * dgS);
-    var Fxf = -sat(wl / 0.8) * Math.min(brkOut * BRK * BIAS, 0.97 * maxF, stopLim) + Fdrive * DRIVE_F;
+    var maxF = MUF * DR.FrontGrip * COND * latL * WET * SURFDYN * dfk * Fzf * (1 + DR.FrontGripBoost * dgS);
+    var Fxf = -sat(wl / 0.8) * Math.min(brkOut * BRK * BIAS, 0.97 * maxF, stopLim) + Fdrive * DRVF;
     Fxf = clamp(Fxf, -0.97 * maxF, 0.97 * maxF);
     var Fyf = -maxF * Math.sin(CT * Math.atan(BT * af));
     var ratF = Math.min(Math.abs(Fxf) / maxF, 0.98);
@@ -2067,14 +2189,15 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var ar = Math.atan2(vr, Math.sqrt(u * u + 0.8)); S.slipR = Math.abs(ar);
     var rearK = DR.NormalRearGrip + (DR.RearGripDuringDrift - DR.NormalRearGrip) * dgS;                 // smooth grip curve
     rearK += (1 - rearK) * clamp((u - 22) / 30, 0, 0.35);                                              // less loose at very high speed
-    if (DRIVE_F > 0.6) rearK += (1 - rearK) * 0.5;                                                     // front-wheel-drive cars drift less
-    rearK *= 1 - 0.12 * S.thr * S.holdS * dgS;
+    if (DRVF > 0.6) rearK += (1 - rearK) * 0.5;                                                     // front-wheel-drive cars drift less
+    rearK *= 1 - 0.12 * S.thr * S.holdS * dgS * (1 - 0.6 * DR.LimitedSlipDiff);
+    if (COND < 0.7) rearK *= 0.88 + 0.12 * COND / 0.7;                                                     // snow and ice: the rear lets go a little easier
     rearK += (DR.DonutRearGrip - rearK) * S.dn;                                                          // donut: rear tyres spin                                                                   // more gas = looser rear = wider angle
     rearK += (1 - rearK) * clamp((12 - spTot) / 6, 0, 0.6) * dgS;                                       // slow and sideways: the rear grips more so the car does not spin
     rearK += (DR.NormalRearGrip - rearK) * clamp((aBeta - DR.MaxDriftAngle * 0.01745) / 0.35, 0, 1) * (0.3 + 0.7 * asst);   // past the max angle the rear hooks up again
     rearK += (1 - rearK) * Math.min(1, (S.gOver || 0) * 0.9);                                         // spin guard: rear grips again
-    var maxR = MUR * WET * dfk * Fzr * rearK;
-    var Fxr = Fdrive * (1 - DRIVE_F) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
+    var maxR = MUR * DR.RearGrip * COND * latL * WET * SURFDYN * dfk * Fzr * rearK;
+    var Fxr = Fdrive * (1 - DRVF) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
     S.wheelspin = Math.max(0, Math.abs(Fxr) / maxR - 1);
     var Fyr = -maxR * Math.sin(CT * Math.atan(BT * ar));
     var ratR = Math.min(Math.abs(Fxr) / maxR, 1);
@@ -2082,17 +2205,18 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     Fxr = clamp(Fxr, -Math.sqrt(Math.max(maxR * maxR - Fyr * Fyr, 0)), Math.sqrt(Math.max(maxR * maxR - Fyr * Fyr, 0)));
     var hb = S.hand * (1 - 0.85 * (S.dn || 0));   // a donut uses the spinning rear, not a locked one
     if (hb > 0.001) {
-      var vw = Math.sqrt(u * u + vr * vr + 0.4), Fl = MUS * Fzr;
+      var vw = Math.sqrt(u * u + vr * vr + 0.4), Fl = MUS * Fzr * DR.HandbrakeGripMultiplier;
       Fxr = Fxr * (1 - hb) + (-Fl * u / vw) * hb;
       Fyr = Fyr * (1 - hb) + (-Fl * vr / vw) * hb;
     }
 
     /* resistance */
-    var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5) + (S.off ? 0.28 * M * G0 * sat(u / 1.0) : 0);   // grass drags hard
-    var keep = (inp.gas && spTot < 32) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
+    var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5) + (S.off ? 0.28 * M * G0 * sat(u / 1.0) : 0) + (1 - SURFDYN) * 0.5 * M * G0 * sat(u / 1.0);   // grass drags hard
+    var keep = (inp.gas && spTot < 34) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
     var kvx = spTot > 0.5 ? u / spTot : 1, kvy = spTot > 0.5 ? v / spTot : 0;     // the retention push acts along the direction of travel, so it keeps speed without changing the slide angle
+    Fres *= 1 - DR.DriftDragReduction * dgS;
     var Fx = Fxbf + Fxr - Fres + keep * kvx + (NOS.on ? M * (3 + 9 * NOS.pow) : 0) + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr + keep * kvy;
-    var Mz = A * Fybf - B * Fyr - (S.gOver || 0) * 5500 * S.r - 700 * S.r - (Math.abs(beta) > 0.9 ? 1800 * S.r : 0) - 1500 * S.r * dgS * (1 - 0.3 * DR.SlideMomentum) - (driftOn && Math.abs(S.r) > 1.2 ? 4000 * S.r * (Math.abs(S.r) - 1.2) : 0);
+    var Mz = A * Fybf - B * Fyr - (S.gOver || 0) * 5500 * S.r - 700 * DR.YawDamping * S.r - (Math.abs(beta) > 0.9 ? 1800 * S.r : 0) - 1500 * DR.YawDamping * S.r * dgS * (1 - 0.3 * DR.SlideMomentum) - (driftOn && Math.abs(S.r) > 1.2 ? 4000 * S.r * (Math.abs(S.r) - 1.2) : 0);
 
     S.u += (Fx / M + v * S.r) * dt;
     S.v += (Fy / M - u * S.r) * dt;
@@ -2122,9 +2246,28 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     }
   }
   function wallsAndScore(dt) {
-    var wi = nearestFrom(S.x, S.z, S.idx);
+    var wi = FREE ? 0 : nearestFrom(S.x, S.z, S.idx);
     S.idx = wi;
-    var dx = S.x - PX[wi], dz = S.z - PZ[wi], d = Math.hypot(dx, dz), lim = HW - 1.1;
+    var dx = FREE ? 0 : S.x - PX[wi], dz = FREE ? 0 : S.z - PZ[wi], d = Math.hypot(dx, dz), lim = HW - 1.1;
+    if (FREE) {                                                      // walls of a model map: the barrier cells of the grid
+      if (gridCode(S.x, S.z) & 128) {
+        var fnx = 0, fnz = 0;
+        for (var fa = 0; fa < 16; fa++) { var fang = fa * TAU / 16, fpx = S.x + Math.cos(fang) * 2.6, fpz = S.z + Math.sin(fang) * 2.6; if (!(gridCode(fpx, fpz) & 128)) { fnx += Math.cos(fang); fnz += Math.sin(fang); } }
+        var fl = Math.hypot(fnx, fnz); if (fl < 0.01) { var fsp = Math.hypot(S.vx, S.vz) || 1; fnx = -S.vx / fsp; fnz = -S.vz / fsp; } else { fnx /= fl; fnz /= fl; }
+        S.x = lastFreeX; S.z = lastFreeZ;                                // back to the last free spot
+        var fvn = S.vx * fnx + S.vz * fnz;
+        if (fvn < 0) {
+          var fhard = -fvn > 5.5;
+          if (Math.hypot(S.vx, S.vz) > 7) sparkBurst(S.x - fnx * 0.8, S.z - fnz * 0.8, -fnx, -fnz, fhard ? 7 : 3);
+          S.vx -= fnx * fvn * (fhard ? 1.3 : 1.02); S.vz -= fnz * fvn * (fhard ? 1.3 : 1.02);
+          S.vx *= fhard ? 0.96 : 0.995; S.vz *= fhard ? 0.96 : 0.995;
+          var fhs = Math.sin(S.h), fhc = Math.cos(S.h); S.u = S.vx * fhs + S.vz * fhc; S.v = S.vx * fhc - S.vz * fhs;
+          S.r *= fhard ? 0.7 : 0.93;
+          if (-fvn > 3) { G.hit = Math.min(1, -fvn / 14); bump(G.hit); }
+          if (fhard && RDM.score > 0) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; toast("Wall! Drift score lost", "bad"); }
+        }
+      } else { lastFreeX = S.x; lastFreeZ = S.z; }
+    }
     if (S.off && d < HW - 1.5) { S.off = false; toast("Back on the road", "good"); }
     if (d > lim - 2.4 && d <= lim && !S.air && !S.off && d > 0.01) {      // soft zone next to the barrier: the car is eased away from it, so a slide skims along the wall instead of crashing
       var sx = dx / d, sz = dz / d, svn = S.vx * sx + S.vz * sz;
@@ -2150,6 +2293,12 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
         if (hardHit && RDM.score > 0) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; toast("Wall! Drift score lost", "bad"); }
       }
     }
+    if (FREE) {                                                      // ground height, slope and surface from the grid
+      S.y = gridH(S.x, S.z); S.gY = S.y; S.air = false;
+      var fhs2 = Math.sin(S.h), fhc2 = Math.cos(S.h);
+      S.slope = clamp(-(gridH(S.x + fhs2 * 2.5, S.z + fhc2 * 2.5) - gridH(S.x - fhs2 * 2.5, S.z - fhc2 * 2.5)) / 5, -0.6, 0.6);
+      var sc3 = gridCode(S.x, S.z) & 3; SURFDYN = sc3 === 1 ? 1 : sc3 === 2 ? 0.72 : 0.5;
+    } else {
     var gr = GR[wi];
     S.slope = gr * (Math.sin(S.h) * TX[wi] + Math.cos(S.h) * TZ[wi]);
     var proj = (S.x - PX[wi]) * TX[wi] + (S.z - PZ[wi]) * TZ[wi], yy = Y[wi];
@@ -2202,6 +2351,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
         } else if (loss > 0.15) toast("Rough landing -" + pct + "% speed", "bad");
       }
     }
+    }
     S.slopeS += (S.slope - S.slopeS) * (S.air ? 0.08 : 0.15);
     for (var cpi = 0; cpi < CPS.length; cpi++) if (!G.cpHit[cpi] && wi >= CPS[cpi] && wi < CPS[cpi] + 60) { G.cpHit[cpi] = true; checkpoint(cpi); }
     if (wi >= N - 12 && !G.holding) {
@@ -2226,6 +2376,78 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     G.squeal = clamp(Math.max((S.dn || 0) * 0.9, S.driftOn ? Math.abs(S.driftBeta || 0) * 1.1 + Math.min(spd / 60, 0.5) - 0.1 : 0, slip - 0.12, S.slipF - 0.2, S.wheelspin * 0.4, S.hand * Math.min(spd / 12, 1) * 0.6) * 2.4, 0, 1) * Math.min(Math.max(spd, (S.dn || 0) * 8) / 8, 1);
   }
 
+  /* ================= physical engine model: firing pulses -> exhaust resonators -> muffler, one profile per car ================= */
+  function evenAng(n) { var a = []; for (var i = 0; i < n; i++) a.push(i / n); return a; }
+  var EP = {
+    i6:     { ang: evenAng(6), amp: [1, 1, 1, 1, 1, 1], f1: 190, f2: 520, g1: 1.0, g2: 0.55, body: 0.5, drive: 1.5, rough: 0.05, intake: 0.45, whine: 0, vol: 1.0 },
+    i6hi:   { ang: evenAng(6), amp: [1, 1, 1, 1, 1, 1], f1: 240, f2: 700, g1: 0.9, g2: 0.7, body: 0.35, drive: 1.9, rough: 0.03, intake: 0.6, whine: 0.03, vol: 1.0 },
+    i4:     { ang: evenAng(4), amp: [1, 1, 1, 1], f1: 230, f2: 640, g1: 1.0, g2: 0.6, body: 0.4, drive: 1.8, rough: 0.06, intake: 0.5, whine: 0, vol: 1.0 },
+    i4t:    { ang: evenAng(4), amp: [1, 0.95, 1, 0.95], f1: 200, f2: 560, g1: 1.0, g2: 0.6, body: 0.45, drive: 2.0, rough: 0.07, intake: 0.7, whine: 0, vol: 1.0 },
+    i3:     { ang: evenAng(3), amp: [1, 0.9, 1], f1: 260, f2: 600, g1: 1.0, g2: 0.5, body: 0.5, drive: 1.4, rough: 0.1, intake: 0.4, whine: 0, vol: 0.9 },
+    i5:     { ang: evenAng(5), amp: [1, 1.05, 0.95, 1, 1.05], f1: 210, f2: 610, g1: 1.0, g2: 0.7, body: 0.4, drive: 2.1, rough: 0.05, intake: 0.6, whine: 0, vol: 1.0 },
+    v6tt:   { ang: [0, 90 / 720, 240 / 720, 330 / 720, 480 / 720, 570 / 720], amp: [1, 0.9, 1, 0.9, 1, 0.9], f1: 175, f2: 480, g1: 1.0, g2: 0.6, body: 0.55, drive: 1.9, rough: 0.05, intake: 0.9, whine: 0.04, vol: 1.0 },
+    v8:     { ang: evenAng(8), amp: [1, 0.7, 1, 0.7, 1, 0.7, 1, 0.7], f1: 120, f2: 360, g1: 1.1, g2: 0.5, body: 0.9, drive: 1.9, rough: 0.07, intake: 0.35, whine: 0, vol: 1.1 },
+    v8big:  { ang: evenAng(8), amp: [1, 0.55, 1, 0.55, 1, 0.55, 1, 0.55], f1: 95, f2: 300, g1: 1.1, g2: 0.45, body: 1.0, drive: 1.6, rough: 0.1, intake: 0.3, whine: 0, vol: 1.1 },
+    v10:    { ang: evenAng(10), amp: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1], f1: 310, f2: 950, g1: 0.9, g2: 0.8, body: 0.3, drive: 2.4, rough: 0.025, intake: 0.7, whine: 0.05, vol: 0.95 },
+    flat6:  { ang: evenAng(6), amp: [1, 0.9, 1, 0.9, 1, 0.9], f1: 260, f2: 820, g1: 0.95, g2: 0.8, body: 0.35, drive: 2.3, rough: 0.03, intake: 0.7, whine: 0.04, vol: 1.0 },
+    boxer4: { ang: [0, 0.2, 0.5, 0.7], amp: [1, 0.9, 1, 0.9], f1: 150, f2: 430, g1: 1.1, g2: 0.55, body: 0.8, drive: 2.0, rough: 0.08, intake: 0.7, whine: 0, vol: 1.0 },
+    v4:     { ang: [0, 0.3, 0.5, 0.8], amp: [1, 0.85, 1, 0.85], f1: 240, f2: 620, g1: 1.0, g2: 0.5, body: 0.5, drive: 1.6, rough: 0.09, intake: 0.4, whine: 0, vol: 0.9 }
+  };
+  var ENG_OF = { supra: "i6", e36: "i6", eddie: "i6hi", brian: "i6hi", m4gt3: "i6hi", yaris: "i4", supra2: "i6", s14: "i4t", huracan: "v10", antelope: "v8big", pigeon: "i3", dababy: "v8",
+    gt300: "i4t", supra2jz: "i6", gtr_lb: "v6tt", gtr_nismo: "v6tt", p992: "flat6", rally_quattro: "i5", rally_delta: "i4t", rally_impreza: "boxer4", rally_celica: "i4t", rally_cosworth: "i4t",
+    rally_rs200: "i4t", rally_s4: "i4t", rally_p205: "i4t", rally_r5: "i4t", rally_e30: "i4", rally_escort: "i4", rally_fiat131: "i4", rally_p911: "flat6", rally_alpine: "i4", rally_fulvia: "v4" };
+  function engProf(id) { return EP[ENG_OF[id] || "i6"]; }
+  function makeEngine(ctx, dest) {
+    var sr = ctx.sampleRate, node = ctx.createScriptProcessor(1024, 0, 1);
+    var st = { rpm: 1000, thr: 0, prof: EP.i6, max: 7400, on: 1 };
+    var ph = 0, idx = 0, rpmS = 1000, thrS = 0, e = 0, dcx = 0, dcy = 0, b1a = 0, b1b = 0, b1x1 = 0, b1x2 = 0, b2x1 = 0, b2x2 = 0, b2y1 = 0, b2y2 = 0, b1y1 = 0, b1y2 = 0, lpB = 0, lpM = 0, nx1 = 0, nx2 = 0, ny1 = 0, ny2 = 0, wh = 0;
+    function bq(f, q) { var w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al; return [al / a0, -2 * Math.cos(w) / a0, (1 - al) / a0]; }
+    node.onaudioprocess = function (ev) {
+      var out = ev.outputBuffer.getChannelData(0), n = out.length, P = st.prof, N = P.ang.length;
+      if (!st.on) { for (var z = 0; z < n; z++) out[z] = 0; return; }
+      var c1 = bq(P.f1, 3.2), c2 = bq(P.f2, 2.6), cn = bq(400 + 900 * Math.min(1, st.rpm / st.max), 0.9), kB = 1 - Math.exp(-2 * Math.PI * 85 / sr);
+      var rpmTarget = st.rpm, thrTarget = st.thr;
+      for (var i = 0; i < n; i++) {
+        rpmS += (rpmTarget - rpmS) * 0.0016; thrS += (thrTarget - thrS) * 0.0022;
+        var rn = Math.min(1, rpmS / st.max), dph = rpmS / 120 / sr, pp = ph;
+        ph += dph; if (ph >= 1) { ph -= 1; idx = 0; }
+        while (idx < N && ph >= P.ang[idx]) {
+          e += P.amp[idx] * (0.3 + 0.7 * thrS) * (1 + (Math.random() - 0.5) * 2 * P.rough) * (1 + 0.3 * (1 - rn));
+          idx++;
+        }
+        var tau = 0.0009 + 0.0011 * thrS + 0.0006 * (1 - rn);
+        e *= Math.exp(-1 / (sr * tau));
+        var x = e - dcx; dcx += (e - dcx) * 0.004;            // DC blocker
+        // exhaust pipe resonances
+        var y1 = c1[0] * x - c1[0] * b1x2 - c1[1] * b1y1 - c1[2] * b1y2; b1x2 = b1x1; b1x1 = x; b1y2 = b1y1; b1y1 = y1;
+        var y2 = c2[0] * x - c2[0] * b2x2 - c2[1] * b2y1 - c2[2] * b2y2; b2x2 = b2x1; b2x1 = x; b2y2 = b2y1; b2y1 = y2;
+        lpB += (x - lpB) * kB;                                  // low body / block rumble
+        var mix = x * 0.45 + y1 * P.g1 * 2.2 + y2 * P.g2 * 2.2 + lpB * P.body * 2.5;
+        var s = Math.tanh(mix * P.drive * (0.55 + 0.9 * thrS));
+        var fc = 0.05 + 0.5 * Math.min(1, 0.25 + thrS * 0.75 + rn * 0.5);   // muffler low-pass
+        lpM += (s - lpM) * fc;
+        var nz = Math.random() * 2 - 1;
+        var yn = cn[0] * nz - cn[0] * nx2 - cn[1] * ny1 - cn[2] * ny2; nx2 = nx1; nx1 = nz; ny2 = ny1; ny1 = yn;
+        wh += 2 * Math.PI * (rpmS / 60 * 6) / sr; if (wh > 6.2832) wh -= 6.2832;
+        var sig = lpM * 0.9 + yn * P.intake * 0.5 * (0.04 + 0.35 * thrS) * rn * rn * 2 + Math.sin(wh) * P.whine * rn * thrS * 0.2;
+        out[i] = sig * P.vol * (0.30 + 0.7 * thrS) * (0.45 + 0.55 * rn) * 0.34;
+      }
+    };
+    node.connect(dest);
+    return st;
+  }
+  /* ---- road condition (Y) and debug overlay (` or F3) ---- */
+  var SURF_LIST = ["auto", "wet", "dirt", "snow", "ice"];
+  var dbgEl = document.createElement("div");
+  dbgEl.style.cssText = "position:fixed;left:12px;top:12px;z-index:9;font:600 13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#d6ffd9;background:rgba(5,10,8,.62);padding:8px 11px;border-radius:8px;white-space:pre;display:none;pointer-events:none";
+  document.body.appendChild(dbgEl);
+  function toggleDebug() { DRIFT.ShowDebug = !DRIFT.ShowDebug; dbgEl.style.display = DRIFT.ShowDebug ? "block" : "none"; }
+  function cycleSurface() { var i = (SURF_LIST.indexOf(DRIFT.Surface) + 1) % SURF_LIST.length; DRIFT.Surface = SURF_LIST[i]; if (typeof toast === "function") toast("Road: " + (DRIFT.Surface === "auto" ? "map default" : DRIFT.Surface)); }
+  function updateDebug() {
+    if (!DRIFT.ShowDebug) return;
+    var spd = Math.hypot(S.u, S.v), ang = spd > 2 ? Math.atan2(S.v, Math.abs(S.u)) * 57.3 * (S.u < 0 ? -1 : 1) : 0;
+    dbgEl.textContent = "speed  " + (spd * 3.6).toFixed(0) + " km/h\ndrift  " + Math.abs(ang).toFixed(0) + " deg" + (S.driftOn ? "  [DRIFT]" : "") + "\nslip F " + (S.slipF * 57.3).toFixed(1) + " deg  R " + (S.slipR * 57.3).toFixed(1) + " deg\nwheelspin " + (S.wheelspin || 0).toFixed(2) + "  gear " + (S.gear + 1) + "  " + Math.round(S.rpm) + " rpm\nroad   " + DRIFT.Surface + "  assist " + DRIFT.DriftAssistStrength.toFixed(1);
+  }
   /* ================= audio ================= */
   var AU = null, muted = false;
   function initAudio() {
@@ -2237,11 +2459,11 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       var o2 = ctx.createOscillator(); o2.type = "square";
       var o3 = ctx.createOscillator(); o3.type = "triangle";
       var lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.Q.value = 3;
-      var eg = ctx.createGain(); eg.gain.value = 0.05;
+      var eg = ctx.createGain(); eg.gain.value = 0;
       o1.connect(lp); o2.connect(lp); o3.connect(lp); lp.connect(eg); eg.connect(master);
       o1.start(); o2.start(); o3.start();
       var o4 = ctx.createOscillator(); o4.type = "sawtooth"; var o4g = ctx.createGain(); o4g.gain.value = 0.5; o4.connect(o4g); o4g.connect(lp); o4.start();   // detuned second bank for a fuller V8 growl
-      var lfo = ctx.createOscillator(); lfo.type = "sine"; var lfoG = ctx.createGain(); lfoG.gain.value = 0.35; lfo.connect(lfoG); lfoG.connect(eg.gain); lfo.start();   // cylinder-firing burble
+      var lfo = ctx.createOscillator(); lfo.type = "sine"; var lfoG = ctx.createGain(); lfoG.gain.value = 0; lfo.connect(lfoG); lfoG.connect(eg.gain); lfo.start();   // cylinder-firing burble
       var tw = ctx.createOscillator(); tw.type = "sine"; var twg = ctx.createGain(); twg.gain.value = 0; tw.connect(twg); twg.connect(master); tw.start();   // turbo whistle
       var nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = nb.getChannelData(0);
       for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -2252,18 +2474,15 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
         n.connect(bp); bp.connect(g); g.connect(master); n.start();
         return { bp: bp, g: g };
       }
-      AU = { o4: o4, lfo: lfo, lfoG: lfoG, tw: tw, twg: twg, boost: 0, prevThr: 0, ctx: ctx, master: master, o1: o1, o2: o2, o3: o3, lp: lp, eg: eg, nb: nb, squeal: noiseLoop("bandpass", 1500, 7, 0), wind: noiseLoop("lowpass", 500, 0.7, 0), rain: noiseLoop("highpass", 3000, 0.5, 0) };
+      var engSt = makeEngine(ctx, master);
+      AU = { engSt: engSt, o4: o4, lfo: lfo, lfoG: lfoG, tw: tw, twg: twg, boost: 0, prevThr: 0, ctx: ctx, master: master, o1: o1, o2: o2, o3: o3, lp: lp, eg: eg, nb: nb, squeal: noiseLoop("bandpass", 1500, 7, 0), wind: noiseLoop("lowpass", 500, 0.7, 0), rain: noiseLoop("highpass", 3000, 0.5, 0) };
     } catch (e) { AU = null; }
   }
   function updateAudio() {
     if (!AU) return;
     var t = AU.ctx.currentTime, f = S.rpm / 60 * 3, thr = Math.max(S.thr, S.revAmt || 0);
-    AU.o1.frequency.setTargetAtTime(f, t, 0.03);
-    AU.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
-    AU.o3.frequency.setTargetAtTime(f * 2.0, t, 0.03);
-    AU.o4.frequency.setTargetAtTime(f * 1.007, t, 0.03);
-    AU.lfo.frequency.setTargetAtTime(Math.max(6, f * 0.5), t, 0.05);
-    AU.lfoG.gain.setTargetAtTime(0.012 + 0.02 * (1 - thr), t, 0.05);
+    AU.engSt.rpm = S.rpm; AU.engSt.thr = thr; AU.engSt.max = Math.max(5000, REVLIM); AU.engSt.prof = engProf((cur && cur.id) || "supra");
+    AU.lfoG.gain.setTargetAtTime(0, t, 0.05);
     // turbo / supercharger sound comes from the tune: whistle follows the spooled boost, blow-off valve when you lift
     var sc = TB.kind === "supercharger";
     AU.boost = TB.cur;
@@ -2271,8 +2490,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     AU.twg.gain.setTargetAtTime(TB.gain > 0 ? (sc ? 0.010 * thr : AU.boost * 0.012 * (1 + 0.25 * TB.lvl)) * (muted ? 0 : 1) : 0, t, 0.06);
     if (!sc && TB.gain > 0 && AU.prevThr > 0.7 && S.thr < 0.35 && AU.boost > 0.35 && S.rpm > 3000) blowOff(AU.boost);
     AU.prevThr = S.thr;
-    AU.eg.gain.setTargetAtTime(0.045 + 0.1 * thr + 0.03 * (S.rpm / 7400), t, 0.05);
-    AU.lp.frequency.setTargetAtTime(380 + S.rpm * 0.3 + thr * 700, t, 0.05);
+    AU.eg.gain.setTargetAtTime(0, t, 0.05);
     AU.squeal.g.gain.setTargetAtTime(G.squeal * 0.22, t, 0.04);
     AU.squeal.bp.frequency.setTargetAtTime(1000 + Math.abs(S.u) * 9 + G.squeal * 300, t, 0.05);
     AU.wind.g.gain.setTargetAtTime(Math.min(Math.abs(S.u) / 60, 1) * 0.2, t, 0.1);
@@ -2441,7 +2659,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   })();
   function begin() { if (G.running || !menuReady) return; G.running = true; startEl.hidden = true; G.lapT = 0; initAudio(); }
   var camMode = 0;
-  function resetCar() { placeAt(nearestGlobal(S.x, S.z)); G.lapT = 0; G.passedHalf = false; rec.length = 0; recT = 0; ghost.ptr = 0; G.holding = false; G.topSpeed = 0; G.runStartTotal = G.total; if (elResult) elResult.hidden = true; }
+  function resetCar() { placeAt(FREE ? 0 : nearestGlobal(S.x, S.z)); G.lapT = 0; G.passedHalf = false; rec.length = 0; recT = 0; ghost.ptr = 0; G.holding = false; G.topSpeed = 0; G.runStartTotal = G.total; if (elResult) elResult.hidden = true; }
   function toggleMute() { muted = !muted; toast(muted ? "Sound off" : "Sound on", "good"); }
   function togglePause() { if (!G.running) return; G.paused = !G.paused; toast(G.paused ? "Paused. Press P to drive" : "Go", "good"); }
   function toggleCam() { camMode = (camMode + 1) % 3; }
@@ -2465,6 +2683,9 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       if (e.code === "KeyR") resetCar();
       else if (e.code === "KeyB" || e.code === "KeyG") openGarage();
       else if (e.code === "KeyT") setRain(!rainOn);
+      else if (e.code === "KeyX") { S.ck = 0.3; }
+      else if (e.code === "KeyY") cycleSurface();
+      else if (e.code === "Backquote" || e.code === "F3") { e.preventDefault(); toggleDebug(); }
       else if (e.code === "KeyQ") toggleQuality();
       else if (e.code === "KeyP" || e.code === "Escape") togglePause();
       else if (e.code === "KeyC") setPaint(cur.paintIdx + 1);
@@ -2498,6 +2719,15 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   setAssist(DRIFT.DriftAssistStrength, false);
   (function () {                           // map chooser in the menu
     document.getElementById("mapEyebrow").textContent = MAPS[MAPID].eyebrow; document.getElementById("mapTag").textContent = MAPS[MAPID].tag;
+    var trow = document.getElementById("timeRow");
+    if (MAPID === "touge") {                 // day or night on the mountain road
+      document.getElementById("timeWrap").hidden = false;
+      [["day", "Forest morning", "Sun and mist"], ["night", "Night", "Street lamps"]].forEach(function (m) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "mapbtn" + (TIME === m[0] ? " on" : ""); b.innerHTML = "<b></b><small></small>"; b.firstChild.textContent = m[1]; b.lastChild.textContent = m[2];
+        b.addEventListener("click", function () { if (TIME === m[0]) return; try { localStorage.setItem("touge-time", m[0]); } catch (e) {} location.reload(); });
+        trow.appendChild(b);
+      });
+    }
     var row = document.getElementById("mapRow");
     Object.keys(MAPS).forEach(function (id) {
       var b = document.createElement("button"); b.type = "button"; b.className = "mapbtn" + (id === MAPID ? " on" : "");
@@ -2580,6 +2810,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     }
     if (menuView) { camera.clearViewOffset(); camera.updateProjectionMatrix(); menuView = false; camInit = false; }
     var speed = Math.hypot(S.vx, S.vz);
+    driverVis(camMode !== 1);
     if (camMode === 1) {
       var hx = Math.sin(S.h), hz = Math.cos(S.h);
       camera.position.set(S.x + hx * 0.15, S.y + 1.2, S.z + hz * 0.15);
@@ -2679,13 +2910,13 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     ghostUpdate();
     lampT -= dt;
     if (lampT <= 0) { updateLampLights(S.x, S.z); lampT = 0.25; }
-    updateAudio();
+    updateAudio(); updateDebug();
     hud();
     renderer.render(scene, camera);
   }
   showCar(0);
   requestAnimationFrame(frame);
-  window.__game = { RDM: RDM, updateSmoke: updateSmoke, updateCamera: updateCamera, syncCar: syncCar, BOOST: BOOST, JUMPS: JUMPS, SP: SP, cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
+  window.__game = { getCarDef: function (id) { return GARAGE_BY_ID[id]; }, LOADED: LOADED, getModel: function () { return modelRoot; }, gridH: gridH, gridCode: gridCode, RDM: RDM, updateSmoke: updateSmoke, updateCamera: updateCamera, syncCar: syncCar, BOOST: BOOST, JUMPS: JUMPS, SP: SP, cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
 })();
 </script>
 
