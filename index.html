@@ -1014,8 +1014,8 @@
     for (var i = 0; i < uv.count; i++) { uv.setY(i, 1 - (k + (1 - uv.getY(i))) / 14); if (FLAME_FLIP) uv.setX(i, 1 - uv.getX(i)); }
     return g;
   }
-  function pickCell() { return Math.random() < 0.3 ? 6 + ((Math.random() * 8) | 0) : (Math.random() * 6) | 0; }   // 6 photo flames, 8 Blender-rendered ones
-  function setFlameCell(pj, k) { pj.va.geometry = cellGeos[k]; pj.ha.geometry = cellGeos[k < 6 ? (k + 2) % 6 : 6 + (k - 6 + 3) % 8]; }
+  function pickCell() { return (Math.random() * 6) | 0; }   // 6 photo flames, 8 Blender-rendered ones
+  function setFlameCell(pj, k) { var k2 = (k + 2) % 6; pj.va.geometry = cellGeos[k]; pj.ha.geometry = cellGeos[k2]; pj.vc.geometry = cellGeos[(k + 3) % 6]; pj.hc.geometry = cellGeos[(k + 5) % 6]; }
   try {
     new THREE.TextureLoader().load("flames.png", function (t) {
       t.encoding = THREE.sRGBEncoding; flameAtlas = t;
@@ -1024,8 +1024,10 @@
         var pm = new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
         var pg = new THREE.Group(); pg.rotation.order = "YZX";
         var va = new THREE.Mesh(cellGeos[0], pm), ha = new THREE.Mesh(cellGeos[1], pm); ha.rotation.x = Math.PI / 2;
-        pg.add(va); pg.add(ha); pg.visible = false; scene.add(pg);
-        pjets.push({ g: pg, m: pm, va: va, ha: ha, life: 0, max: 1, len: 2, wid: 0.8, sd: 1, ox: 0, oy: 0, oz: 0, spread: 0, swap: 0, cell: 0 });
+        var cm = new THREE.MeshBasicMaterial({ map: t, color: 0xfff0c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });   // white-hot inner core: same flame picture, shorter and narrower, drawn on top
+        var vc = new THREE.Mesh(cellGeos[0], cm), hc = new THREE.Mesh(cellGeos[1], cm); hc.rotation.x = Math.PI / 2; vc.scale.set(0.62, 0.5, 1); hc.scale.set(0.62, 0.5, 1);
+        pg.add(va); pg.add(ha); pg.add(vc); pg.add(hc); pg.visible = false; scene.add(pg);
+        pjets.push({ g: pg, m: pm, cm: cm, va: va, ha: ha, vc: vc, hc: hc, life: 0, max: 1, len: 2, wid: 0.8, sd: 1, ox: 0, oy: 0, oz: 0, spread: 0, swap: 0, cell: 0 });
       }
     }, undefined, function () {});
   } catch (e) {}
@@ -1076,8 +1078,8 @@
       var sd = tp.x >= 0 ? 1 : -1;
       if (!showFlame) { /* a pop with no visible flame: just sparks, smoke and sound */ }
       else if (flameAtlas && pjets.length) {
-        var pj = pjets[pjetIdx++ % pjets.length]; pj.m.map = flameTexFor(nitro ? "blue" : FXT.color);
-        pj.life = pj.max = 0.16 + Math.random() * 0.2; pj.sd = sd; pj.len = (1.4 + Math.random() * 1.5) * size; pj.wid = pj.len * 0.5 * (0.85 + Math.random() * 0.3);
+        var pj = pjets[pjetIdx++ % pjets.length]; pj.m.map = flameTexFor(nitro ? "blue" : FXT.color); pj.cm.color.setHex(nitro ? 0xd8ecff : 0xfff0c0);
+        pj.life = pj.max = 0.16 + Math.random() * 0.2; pj.sd = sd; pj.len = (1.7 + Math.random() * 1.8) * size; pj.wid = pj.len * 0.52 * (0.85 + Math.random() * 0.3); pj.cm.map = pj.m.map; pj.phase = Math.random() * 6.28;
         pj.ox = tp.x; pj.oy = tp.y; pj.oz = tp.z; pj.spread = (Math.random() - 0.5) * 0.12; pj.swap = 0; pj.cell = pickCell();
         setFlameCell(pj, pj.cell); pj.g.visible = true;
       } else {
@@ -1087,10 +1089,10 @@
       }
       if (showFlame) {
         var f = flames[flameIdx++ % flames.length];
-        f.life = f.max = 0.06 + Math.random() * 0.05; f.size = 0.7 * size; f.vx = f.vy = f.vz = 0;
+        f.life = f.max = 0.08 + Math.random() * 0.06; f.size = 1.25 * size; f.vx = f.vy = f.vz = 0;
         f.s.userData.attach = { ox: tp.x, oy: tp.y, oz: tp.z - 0.08 }; f.s.visible = true;
       }
-      var px = S.x + fx * tp.z + lx * tp.x, pz = S.z + fz * tp.z + lz * tp.x, py = S.y + tp.y, ne = (showFlame ? 7 : 3) + ((Math.random() * 9) | 0);
+      var px = S.x + fx * tp.z + lx * tp.x, pz = S.z + fz * tp.z + lz * tp.x, py = S.y + tp.y, ne = (showFlame ? 13 : 4) + ((Math.random() * 14) | 0);
       for (var e = 0; e < ne; e++) {
         var em = embers[emberIdx++ % embers.length], sp = 5 + Math.random() * 10;
         em.life = em.max = 0.35 + Math.random() * 0.6; em.size = 0.09 + Math.random() * 0.12;
@@ -1098,7 +1100,7 @@
         em.vz = -fz * sp + S.vz * 0.8 + (Math.random() - 0.5) * 4 + lz * sd * Math.random() * 2;
         em.vy = 0.5 + Math.random() * 2.5; em.s.position.set(px, py, pz); em.s.visible = true;
       }
-      if (Math.random() < 0.6) puff(px - fx * 0.5, pz - fz * 0.5, S.vx * 0.5 - fx * 2.5, S.vz * 0.5 - fz * 2.5, 0.3);
+      if (Math.random() < 0.9) puff(px - fx * 0.5, pz - fz * 0.5, S.vx * 0.5 - fx * 2.5, S.vz * 0.5 - fz * 2.5, 0.5);   // dark smoke after the flame
     });
     if (showFlame) flameE = 1;
     if (!opt.quiet) pop(0.8);
@@ -1156,19 +1158,19 @@
       if (pj2.life <= 0) continue;
       pj2.life -= dt;
       if (pj2.life <= 0) { pj2.g.visible = false; continue; }
-      var pt = 1 - pj2.life / pj2.max, pgrow = Math.min(1, pt * 4.5), pshr = 1 - 0.45 * Math.max(0, pt - 0.55) / 0.45, pfl = 0.92 + Math.random() * 0.16;
+      var pt = 1 - pj2.life / pj2.max, pgrow = Math.min(1, pt * 4.5), pshr = 1 - 0.45 * Math.max(0, pt - 0.55) / 0.45, pfl = 0.86 + Math.random() * 0.3;
       pj2.swap -= dt;
-      if (pj2.swap <= 0) { pj2.swap = 0.035 + Math.random() * 0.03; pj2.cell = pickCell(); setFlameCell(pj2, pj2.cell); }
+      if (pj2.swap <= 0) { pj2.swap = 0.022 + Math.random() * 0.025; pj2.cell = pickCell(); setFlameCell(pj2, pj2.cell); }
       pj2.g.position.set(S.x + fxx * pj2.oz + lxx * pj2.ox, S.y + pj2.oy, S.z + fzz * pj2.oz + lzz * pj2.ox);
-      pj2.g.rotation.y = S.h + Math.PI / 2 + pj2.sd * 0.06 + pj2.spread; pj2.g.rotation.z = 0.12 + pj2.spread * 0.4;
+      pj2.g.rotation.y = S.h + Math.PI / 2 + pj2.sd * 0.06 + pj2.spread + Math.sin(fireTime * 38 + pj2.phase) * 0.05; pj2.g.rotation.z = 0.12 + pj2.spread * 0.4 + pt * 0.16;   // wobbles and curls up as it burns
       pj2.g.scale.set(1, 1, 1); pj2.g.updateMatrixWorld(true);
       var lc = pj2.g.worldToLocal(camera.position.clone()), roll = Math.atan2(-lc.y, lc.z);   // turn the flame cards to face the camera
-      pj2.va.rotation.x = roll; pj2.ha.rotation.x = roll + Math.PI / 2;
+      pj2.va.rotation.x = roll; pj2.ha.rotation.x = roll + Math.PI / 2; pj2.vc.rotation.x = roll; pj2.hc.rotation.x = roll + Math.PI / 2;
       var cosA = Math.max(0, lc.x / Math.max(0.01, lc.length())), lenK = 1 - 0.6 * clamp((cosA - 0.72) / 0.25, 0, 1);   // seen from behind the jet points at the lens, so shorten it
       pj2.g.scale.set(pj2.len * lenK * pgrow * pshr * pfl, pj2.wid * (0.8 + 0.3 * pgrow) * pfl, 1);
       var cdx = camera.position.x - (pj2.g.position.x - Math.sin(S.h) * pj2.len * pgrow * pshr), cdz = camera.position.z - (pj2.g.position.z - Math.cos(S.h) * pj2.len * pgrow * pshr), cdy = camera.position.y - pj2.g.position.y;
       var camFade = clamp((Math.sqrt(cdx * cdx + cdy * cdy + cdz * cdz) - 2.2) / 3.5, 0.0, 1);
-      pj2.m.opacity = Math.min(1, (1 - pt * pt) * 1.2) * (0.25 + 0.75 * camFade);
+      pj2.m.opacity = Math.min(1, (1 - pt * pt) * 1.2) * (0.25 + 0.75 * camFade); pj2.cm.opacity = Math.min(1, (1 - pt) * 1.5) * (0.2 + 0.8 * camFade) * (0.7 + Math.random() * 0.3);
     }
     for (var m = 0; m < embers.length; m++) {          // sparks flying off the flame
       var em = embers[m];
@@ -1180,7 +1182,7 @@
       var k2 = em.life / em.max; em.s.scale.set(em.size * (0.6 + k2), em.size * (0.6 + k2), 1); em.s.material.opacity = Math.min(1, k2 * 1.6);
     }
     var exl = exhaustOf(cur); flameLight.position.set(S.x + fxx * (exl.z - 1.2) + lxx * exl.x, S.y + 0.5, S.z + fzz * (exl.z - 1.2) + lzz * exl.x);
-    flameLight.intensity = flameE * (5 + Math.random() * 5); flameE *= Math.exp(-dt * 10);
+    flameLight.intensity = flameE * (7 + Math.random() * 8); flameE *= Math.exp(-dt * 10);
   }
 
   /* ================= tyre smoke and skid marks ================= */
