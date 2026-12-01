@@ -119,5 +119,5 @@ window.TUNE_CFG = {
 
   START_MONEY: 25000,
   SELL_REFUND: 0.6,       // sell a part back for 60% of its price
-  EARN_RATE: 0.2          // credits earned per drift point banked
+  EARN_RATE: 0.5          // credits earned per drift point banked
 };

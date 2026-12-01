@@ -54,6 +54,11 @@
   .mapbtn { flex: 1; text-align: left; font: inherit; color: var(--fg); background: rgba(14, 17, 30, 0.7); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
   .mapbtn b { display: block; font-size: 15px; letter-spacing: 0.03em; } .mapbtn small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.3; }
   .mapbtn.on { border-color: var(--accent); background: rgba(255, 178, 61, 0.14); } .mapbtn:hover { border-color: var(--accent); }
+  #heatBar, #delayBar { display: none; width: 170px; height: 8px; margin-top: 6px; background: rgba(255,255,255,0.14); border-radius: 4px; overflow: hidden; }
+  #heatFill { display: block; height: 100%; width: 0; } #heatFill.green { background: #4be07f; } #heatFill.yellow { background: #ffd84a; } #heatFill.red { background: #ff5c4a; }
+  #delayFill { display: block; height: 100%; width: 100%; background: #6ab4ff; }
+  #heatWarn { font-size: 14px; font-weight: 700; letter-spacing: 0.06em; color: var(--warn); min-height: 16px; }
+  .moderow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
   #vig { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(0,0,0,0.6) 100%); }
   #tools { position: absolute; top: 112px; right: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
   .tool { font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); background: var(--glass); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
@@ -124,6 +129,8 @@
     <div id="best">Best 0</div>
     <div id="zoneTag"></div>
     <div id="chain"><span id="chainPts">0</span><span id="chainMult">×1</span></div>
+    <div id="heatBar"><i id="heatFill"></i></div><div id="heatWarn"></div>
+    <div id="delayBar"><i id="delayFill"></i></div>
     <div id="toast"></div>
   </div>
   <div class="hud" id="lapBox">
@@ -186,6 +193,8 @@
       <div class="swatches" id="swatches"></div>
       <div class="label">Drift assist <b id="assistVal" style="color:var(--accent)">70%</b></div>
       <input type="range" id="assistSl" min="0" max="100" value="70" style="width:100%;accent-color:#ffb23d" aria-label="Drift assist">
+      <div class="label">Drift scoring mode</div>
+      <div class="moderow" id="modeRow"></div>
       <button id="go" type="button" disabled>Loading…</button>
       <button id="tuneMenuBtn" type="button" class="tool" style="width:100%;margin-top:8px;padding:12px;font-size:15px">Tune this car (U)</button>
       <details class="help">
@@ -199,13 +208,14 @@
           <b>Tap S, then turn</b><span>Brake-tap drift above 30 km/h</span>
           <b>N / F</b><span>Boost (limited tank, it recharges)</span>
           <b>[ ]</b><span>Less / more drift assist</span>
+          <b>Drift mode</b><span>Easy / Medium (heat) / Standard (delay) / Hard, chosen in the menu</span>
           <b>Controller</b><span>Stick steers, triggers gas/brake, A handbrake, X drift</span>
           <b>H</b><span>Rev the engine (flames at the limiter)</span>
           <b>G C V M R</b><span>Garage, paint, camera, sound, reset</span>
           <b>T Q P</b><span>Rain, quality, pause</span>
         </div>
       </details>
-      <details class="help"><summary>Model credits</summary><p class="credit">Supra model: "Toyota Supra DEKZTRAX [34]" by TRINIKZ, CC BY-NC 4.0 (credit required, non-commercial). "lamborghini huracan gt3 evo2" by Kevin Love (Sketchfab), CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licence</a>). The other car models were supplied by the player; check each model's own licence before sharing or selling anything.</p></details>
+      <details class="help"><summary>Model credits</summary><p class="credit">Drift scoring modes ported from "Real Drift Manager" by ALIyerEdon (OpenGameAsset.net; check its licence before sharing the game). Supra model: "Toyota Supra DEKZTRAX [34]" by TRINIKZ, CC BY-NC 4.0 (credit required, non-commercial). "lamborghini huracan gt3 evo2" by Kevin Love (Sketchfab), CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licence</a>). The other car models were supplied by the player; check each model's own licence before sharing or selling anything.</p></details>
     </div>
     <div class="carstrip">
       <button class="arrow" id="prevCar" type="button" aria-label="Previous car">◀</button>
@@ -263,19 +273,22 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function lerp(a, b, t) { return a + (b - a) * t; }
   function angDiff(a, b) { var d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
 
+  var DIRT = false;                       // the jump map is a bright desert dirt track, the drift map is a night mountain road
+  try { DIRT = localStorage.getItem("touge-map") === "jump"; } catch (e) {}
+  var SURF = DIRT ? 0.82 : 1;             // dirt has less grip than asphalt
   /* ================= renderer, scene ================= */
   var renderer = new THREE.WebGLRenderer({ antialias: !coarse, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.2;
+  renderer.toneMappingExposure = DIRT ? 0.95 : 1.2;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   stage.insertBefore(renderer.domElement, stage.firstChild);
-  var FOGC = 0x0d1428;
+  var FOGC = DIRT ? 0xe3c08f : 0x0d1428;
   var scene = new THREE.Scene();
   scene.background = new THREE.Color(FOGC);
-  scene.fog = new THREE.FogExp2(FOGC, 0.0019);
+  scene.fog = new THREE.FogExp2(FOGC, DIRT ? 0.0009 : 0.0019);
   var camera = new THREE.PerspectiveCamera(64, 1, 0.3, 1600);
   var aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
@@ -313,7 +326,18 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   });
 
   /* sky dome with stars, moon, mountain ridges */
-  var skyTex = canvasTex(512, 512, function (g, w, h) {
+  var skyDay = function (g, w, h) {       // desert afternoon: blue sky, warm haze at the horizon, soft clouds
+    var gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, "#2d6db5"); gr.addColorStop(0.28, "#5f9fdc"); gr.addColorStop(0.43, "#cfe0e8"); gr.addColorStop(0.5, "#f3d19b");
+    gr.addColorStop(0.52, "#d6a46b"); gr.addColorStop(0.7, "#a9774a"); gr.addColorStop(1, "#7a5535");
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    var r = rng(21);
+    for (var i = 0; i < 26; i++) {
+      var cx = r() * w, cy = h * (0.12 + r() * 0.28), cw = 40 + r() * 90;
+      for (var k = 0; k < 5; k++) { g.fillStyle = "rgba(255,255,255," + (0.10 + r() * 0.12) + ")"; g.beginPath(); g.ellipse(cx + (r() - 0.5) * cw, cy + (r() - 0.5) * 10, cw * (0.3 + r() * 0.4), 6 + r() * 8, 0, 0, TAU); g.fill(); }
+    }
+  };
+  var skyTex = canvasTex(512, 512, DIRT ? skyDay : function (g, w, h) {
     var gr = g.createLinearGradient(0, 0, 0, h);
     gr.addColorStop(0, "#03050d"); gr.addColorStop(0.3, "#0a1126"); gr.addColorStop(0.45, "#1b2850");
     gr.addColorStop(0.5, "#2a3a68"); gr.addColorStop(0.55, "#111a35"); gr.addColorStop(1, "#080b16");
@@ -329,7 +353,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   sky.renderOrder = -10;
   scene.add(sky);
   var moonSpr = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xd5deff, fog: false, depthWrite: false, transparent: true }));
-  moonSpr.scale.set(130, 130, 1);
+  moonSpr.scale.set(DIRT ? 340 : 130, DIRT ? 340 : 130, 1); if (DIRT) moonSpr.material.color.setHex(0xffe6b0);
   moonSpr.position.set(560, 520, -980);
   scene.add(moonSpr);
   function ridge(radius, base, amp, seed, color) {
@@ -344,7 +368,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: color, side: THREE.DoubleSide, fog: false }));
     m.frustumCulled = false; scene.add(m); return m;
   }
-  var ridges = [ridge(1180, 40, 150, 3, 0x0f1830), ridge(980, 20, 95, 9, 0x0b1226)];
+  var ridges = [ridge(1180, 40, 150, 3, DIRT ? 0xb8683a : 0x0f1830), ridge(980, 20, 95, 9, DIRT ? 0x9a5530 : 0x0b1226)];
 
   /* environment map for reflections on paint and glass */
   try {
@@ -361,8 +385,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   } catch (e) { scene.environment = null; }
 
   /* lights */
-  scene.add(new THREE.HemisphereLight(0x5a6fb0, 0x1a1f1c, 0.55));
-  var moon = new THREE.DirectionalLight(0xaebfff, 0.8);
+  scene.add(DIRT ? new THREE.HemisphereLight(0xcfe3ff, 0x9a6f48, 1.0) : new THREE.HemisphereLight(0x5a6fb0, 0x1a1f1c, 0.55));
+  var moon = DIRT ? new THREE.DirectionalLight(0xffe2b4, 2.3) : new THREE.DirectionalLight(0xaebfff, 0.8);   // the sun, or the moon
   moon.castShadow = true;
   moon.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
   var sc = moon.shadow.camera; sc.left = -28; sc.right = 28; sc.top = 28; sc.bottom = -28; sc.near = 1; sc.far = 260;
@@ -373,7 +397,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   /* ---------- maps: pick one in the menu (it is remembered and the page reloads with it) ---------- */
   var MAPS = {
     touge: { name: "Touge Downhill", eyebrow: "Night downhill", tag: "2.3 km of mountain road and six hairpins. Hold the angle, bank the points.", info: "2.3 km · 6 hairpins · 177 m drop" },
-    jump:  { name: "Sky Jump Park", eyebrow: "Night jump track", tag: "Seven jumps, whoops, a double and a mega ramp. Hit the boost pads and fly.", info: "2.4 km · 7 jumps · 6 boost pads" }
+    jump:  { name: "Sky Jump Park", eyebrow: "Desert dirt track", tag: "A bright desert dirt track: seven jumps, whoops, a double and a mega ramp. Hit the boost pads and fly.", info: "2.4 km dirt · 7 jumps · day" }
   };
   var MAPID = "touge";
   try { MAPID = localStorage.getItem("touge-map") || "touge"; } catch (e) {}
@@ -475,6 +499,14 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m); return m;
   }
   var asphaltTex = canvasTex(256, 256, function (g, w, h) {
+    if (DIRT) {                           // packed dirt with tyre ruts and pebbles
+      g.fillStyle = "#94603a"; g.fillRect(0, 0, w, h);
+      var rd = rng(31);
+      for (var di = 0; di < 11000; di++) { var dl = 90 + rd() * 90; g.fillStyle = "rgba(" + (dl + 50) + "," + (dl + 10) + "," + (dl - 40) + "," + (0.15 + rd() * 0.4) + ")"; g.fillRect(rd() * w, rd() * h, 1 + rd() * 2.2, 1 + rd() * 2.2); }
+      [0.3, 0.7].forEach(function (fx) { var gx = g.createLinearGradient(w * fx - 16, 0, w * fx + 16, 0); gx.addColorStop(0, "rgba(60,34,18,0)"); gx.addColorStop(0.5, "rgba(60,34,18,0.38)"); gx.addColorStop(1, "rgba(60,34,18,0)"); g.fillStyle = gx; g.fillRect(w * fx - 16, 0, 32, h); });
+      for (var pb = 0; pb < 70; pb++) { g.fillStyle = "rgba(" + (150 + rd() * 60) + "," + (110 + rd() * 40) + "," + (80 + rd() * 30) + ",0.7)"; g.beginPath(); g.arc(rd() * w, rd() * h, 0.8 + rd() * 1.8, 0, TAU); g.fill(); }
+      return;
+    }
     g.fillStyle = "#3b3e47"; g.fillRect(0, 0, w, h);
     var r = rng(11);
     for (var i = 0; i < 9000; i++) {
@@ -486,6 +518,13 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     for (var c = 0; c < 6; c++) { g.beginPath(); var x = r() * w, y = r() * h; g.moveTo(x, y); for (var s = 0; s < 6; s++) { x += (r() - 0.5) * 40; y += (r() - 0.3) * 30; g.lineTo(x, y); } g.stroke(); }
   }, true);
   var grassTex = canvasTex(256, 256, function (g, w, h) {
+    if (DIRT) {                           // desert sand and scrub
+      g.fillStyle = "#c79a62"; g.fillRect(0, 0, w, h);
+      var rs = rng(9);
+      for (var si2 = 0; si2 < 7000; si2++) { var sl = 150 + rs() * 80; g.fillStyle = "rgba(" + sl + "," + (sl - 38) + "," + (sl - 96) + "," + (0.2 + rs() * 0.4) + ")"; g.fillRect(rs() * w, rs() * h, 1.5, 1.5 + rs() * 2); }
+      for (var sb = 0; sb < 160; sb++) { g.fillStyle = "rgba(120,110,60,0.5)"; g.fillRect(rs() * w, rs() * h, 2, 3); }
+      return;
+    }
     g.fillStyle = "#18241d"; g.fillRect(0, 0, w, h);
     var r = rng(5);
     for (var i = 0; i < 7000; i++) { var l = 20 + r() * 30; g.fillStyle = "rgba(" + l * 0.6 + "," + l * 1.2 + "," + l * 0.7 + "," + (0.2 + r() * 0.5) + ")"; g.fillRect(r() * w, r() * h, 1.5, 2.5); }
@@ -523,9 +562,10 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   ground.position.set(tcx, 0, tcz); ground.receiveShadow = true;
   scene.add(ground);
 
-  var roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.62, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.3 });
+  var roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: DIRT ? 0.96 : 0.62, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: DIRT ? 0.05 : 0.3 });
   strip(-HW, HW, 0, 0, roadMat, null, 6);
   function paint(c, r) { return new THREE.MeshStandardMaterial({ color: c, roughness: r || 0.55, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); }
+  if (!DIRT) {
   strip(-0.16, 0.16, 0.02, 0.02, paint(0xd8d2a8), function (i) { return i % 14 < 6; });
   [-1, 1].forEach(function (s) {
     strip(s * (HW - 1.6), s * (HW - 1.3), 0.02, 0.02, paint(0xe6e6ee));
@@ -533,6 +573,10 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     strip(s * (HW - 0.9), s * HW, 0.03, 0.03, paint(0xe6e6ee, 0.6), function (i) { return i % 16 >= 8; });
     strip(s * (HW + 0.6), s * (HW + 0.6), 0.5, 0.86, new THREE.MeshStandardMaterial({ color: 0xaab0bd, metalness: 0.7, roughness: 0.4, envMapIntensity: 0.5, side: THREE.DoubleSide }));
   });
+  } else {                                 // dirt track: raised dirt edges, wooden fence posts and orange tape instead of curbs and steel rails
+    var bermMat = new THREE.MeshStandardMaterial({ color: 0x5b3a1f, roughness: 1, side: THREE.DoubleSide }), tapeMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, side: THREE.DoubleSide });
+    [-1, 1].forEach(function (s) { strip(s * (HW - 0.2), s * (HW + 2.6), 0.02, 0.75, bermMat); strip(s * (HW + 0.7), s * (HW + 0.7), 0.7, 1.0, tapeMat); });
+  }
   // amber edge lines mark the drift zones
   [-1, 1].forEach(function (s) {
     strip(s * (HW - 1.9), s * (HW - 1.2), 0.04, 0.04, new THREE.MeshBasicMaterial({ color: 0xffb23d, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), function (i) { return ZONE[i] === 1; });
@@ -548,7 +592,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   CPS.forEach(function (ci) { gate(ci, 0x52e08a); });
   gate(N - 12, 0xf2f2f2);
   // guard rail posts
-  var postCount = (Math.floor(N / 5) + 1) * 2, posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), new THREE.MeshStandardMaterial({ color: 0x70778a, metalness: 0.5, roughness: 0.5, envMapIntensity: 0.4 }), postCount);
+  var postCount = (Math.floor(N / 5) + 1) * 2, posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), new THREE.MeshStandardMaterial({ color: DIRT ? 0x6b4423 : 0x70778a, metalness: DIRT ? 0 : 0.5, roughness: 0.5, envMapIntensity: 0.4 }), postCount);
   var m4 = new THREE.Matrix4(), q0 = new THREE.Quaternion(), s1 = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), pc = 0;
   for (var pi = 0; pi < N; pi += 5) [-1, 1].forEach(function (s) { pv.set(ex(pi, s * (HW + 0.65)), 0.4 + Y[pi], ez(pi, s * (HW + 0.65))); m4.compose(pv, q0, s1); posts.setMatrixAt(pc++, m4); });
   scene.add(posts);
@@ -570,6 +614,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     });
   }
 
+  if (!DIRT) {
   // pine trees, two stacked cones per tree
   var treeMax = coarse ? 380 : 700;
   var treesLo = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 5.2, 8), new THREE.MeshStandardMaterial({ color: 0x04140f, roughness: 1, envMapIntensity: 0.1 }), treeMax);
@@ -590,13 +635,37 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   treesLo.count = treesHi.count = trunks.count = tc;
   scene.add(treesLo); scene.add(treesHi); scene.add(trunks);
+  } else {                                 // boulders and cacti
+    var rockMax = coarse ? 260 : 520, cactMax = coarse ? 110 : 240;
+    var rocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xa4663a, roughness: 1, flatShading: true, envMapIntensity: 0.1 }), rockMax);
+    var cactMat = new THREE.MeshStandardMaterial({ color: 0x3f7a3d, roughness: 0.9, envMapIntensity: 0.1 });
+    var cactBody = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.34, 3, 8), cactMat, cactMax), cactArm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.18, 1.3, 7), cactMat, cactMax);
+    var rc = 0, cc = 0, tr2 = 0, qq = new THREE.Quaternion(), eu = new THREE.Euler(); tsc = new THREE.Vector3();
+    while ((rc < rockMax || cc < cactMax) && tr2 < 16000) {
+      tr2++;
+      var rx = minX - TM + rand() * tW, rz = minZ - TM + rand() * tH, bd3 = 1e9;
+      for (var k3 = 0; k3 < N; k3 += 3) { var d3 = (rx - PX[k3]) * (rx - PX[k3]) + (rz - PZ[k3]) * (rz - PZ[k3]); if (d3 < bd3) bd3 = d3; }
+      if (Math.sqrt(bd3) < HW + 6) continue;
+      var rg = terrainH(rx, rz), isRock = rand() < 0.6;
+      if (isRock && rc < rockMax) {
+        var rsz = 0.5 + rand() * 2.4; eu.set(rand() * 3, rand() * 6.28, rand() * 3); qq.setFromEuler(eu); tsc.set(rsz * (0.8 + rand()), rsz * (0.5 + rand() * 0.6), rsz * (0.8 + rand()));
+        pv.set(rx, rg + 0.25 * rsz, rz); m4.compose(pv, qq, tsc); rocks.setMatrixAt(rc++, m4);
+      } else if (cc < cactMax) {
+        var csz = 0.8 + rand() * 1.3; qq.identity(); tsc.set(csz, csz, csz);
+        pv.set(rx, rg + 1.5 * csz, rz); m4.compose(pv, qq, tsc); cactBody.setMatrixAt(cc, m4);
+        pv.set(rx + 0.55 * csz, rg + 2.0 * csz, rz); m4.compose(pv, qq, tsc); cactArm.setMatrixAt(cc, m4); cc++;
+      }
+    }
+    rocks.count = rc; cactBody.count = cactArm.count = cc;
+    scene.add(rocks); scene.add(cactBody); scene.add(cactArm);
+  }
 
   // street lamps with glow, plus four real lights that follow the car
   var LAMPS = [], lampStep = Math.max(1, Math.round(38 / SP));
   var postGeo = new THREE.CylinderGeometry(0.1, 0.14, 7, 8), postMat = new THREE.MeshStandardMaterial({ color: 0x3a3f52, metalness: 0.6, roughness: 0.5 });
   var headGeo = new THREE.BoxGeometry(0.5, 0.12, 0.9), headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc070).multiplyScalar(2) });
   var glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffa640, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-  for (var li = lampStep, lc = 0; li < N; li += lampStep, lc++) {
+  for (var li = lampStep, lc = 0; li < (DIRT ? 0 : N); li += lampStep, lc++) {
     var side = lc % 2 === 0 ? 1 : -1;
     var bx = ex(li, side * (HW + 3)), bz = ez(li, side * (HW + 3)), hx = ex(li, side * (HW + 0.9)), hz = ez(li, side * (HW + 0.9));
     var pst = new THREE.Mesh(postGeo, postMat); pst.position.set(bx, 3.5 + Y[li], bz); pst.castShadow = true; scene.add(pst);
@@ -607,7 +676,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     LAMPS.push({ x: hx, z: hz, y: Y[li] });
   }
   var lampLights = [];
-  for (var ll = 0; ll < 4; ll++) { var pl = new THREE.PointLight(0xffb070, 1.0, 58, 1.7); pl.position.set(0, 7, 0); scene.add(pl); lampLights.push(pl); }
+  for (var ll = 0; ll < (DIRT ? 0 : 4); ll++) { var pl = new THREE.PointLight(0xffb070, 1.0, 58, 1.7); pl.position.set(0, 7, 0); scene.add(pl); lampLights.push(pl); }
   function updateLampLights(x, z) {
     var pick = [], used = {};
     for (var n = 0; n < lampLights.length; n++) {
@@ -1057,6 +1126,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   var headlight = new THREE.SpotLight(0xfff0d0, 2.2, 120, 0.5, 0.55, 1.2);
   var headTarget = new THREE.Object3D();
   scene.add(headlight); scene.add(headTarget); headlight.target = headTarget;
+  if (DIRT) headlight.intensity = 0;
 
   function setPaint(i) {
     cur.paintIdx = i % cur.paints.length;
@@ -1454,7 +1524,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   /* ================= tyre smoke and skid marks ================= */
   var smoke = [];
   for (var si = 0; si < 160; si++) {
-    var sp0 = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xcfd4e6, transparent: true, depthWrite: false, opacity: 0 }));
+    var sp0 = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: DIRT ? 0xcaa676 : 0xcfd4e6, transparent: true, depthWrite: false, opacity: 0 }));
     sp0.visible = false; scene.add(sp0);
     smoke.push({ s: sp0, life: 0, max: 1, vx: 0, vy: 0, vz: 0 });
   }
@@ -1477,7 +1547,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       var s = 1.0 + t * 3.6;
       p.s.scale.set(s, s, 1);
       var dc = Math.hypot(p.s.position.x - camera.position.x, p.s.position.y - camera.position.y, p.s.position.z - camera.position.z);
-      p.s.material.opacity = 0.22 * p.amt * (1 - t) * clamp((dc - 3.5) / 5, 0, 1);
+      p.s.material.opacity = (DIRT ? 0.32 : 0.22) * p.amt * (1 - t) * clamp((dc - 3.5) / 5, 0, 1);
     }
   }
   function makeSkid(maxQ) {
@@ -1485,7 +1555,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     for (var q = 0; q < maxQ; q++) { var v = q * 4; idx.set([v, v + 1, v + 2, v + 1, v + 3, v + 2], q * 6); }
     var g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
-    var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x030305, transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: DIRT ? 0x3a2412 : 0x030305, transparent: true, opacity: DIRT ? 0.45 : 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     m.frustumCulled = false; scene.add(m);
     return { pos: pos, g: g, q: 0, max: maxQ, last: null };
   }
@@ -1598,7 +1668,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     p = Object.assign({}, BASE_PHYS, p || {});
     if (p.hp) p.eng = 1.12 * (p.hp / 650) * (1450 / p.M);
     M = p.M; A = p.A; B = p.B; L = A + B; HCG = p.hcg; IZ = M * A * B * 0.95;
-    MUF = p.muf * GRIPK; MUR = p.mur * GRIPK; ENG = p.eng; CDA = p.cda; DRIVE_F = p.drive_f; DOWNF = p.downf; BRKF = Math.pow(p.muf * GRIPK / 1.38, 0.8);
+    MUF = p.muf * GRIPK * SURF; MUR = p.mur * GRIPK * SURF; ENG = p.eng; CDA = p.cda; DRIVE_F = p.drive_f; DOWNF = p.downf; BRKF = Math.pow(p.muf * GRIPK * SURF / 1.38, 0.8);
   }
   /* ================= TUNING: values the physics reads. TUNE.final() fills them through applyTune() ================= */
   var REVLIM = 7400, SHIFT_T = 0.2, BIAS = 0.62;
@@ -1623,6 +1693,46 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function applyCar(entry) { if (window.TUNE && entry && entry.id) applyTune(TUNE.final(entry.id)); else applyPhys(entry ? entry.phys : null); }
   var S = { driftLatch: false, y: 0, slope: 0, slopeS: 0, x: 0, z: 0, h: 0, u: 0, v: 0, r: 0, vx: 0, vz: 0, steer: 0, delta: 0, thr: 0, brk: 0, hand: 0, gear: 0, shiftT: 0, rpm: 1000, ax: 0, ay: 0, wheelspin: 0, slipF: 0, idx: 0, brakeOn: false, spin: 0 };
   var G = { cpHit: [false, false, false], topSpeed: 0, runStartTotal: 0, holding: false, inZone: false, running: false, total: 0, best: 0, chain: 0, driftT: 0, mult: 1, grace: 0, lapT: 0, bestLap: 0, passedHalf: false, lastIdx: 0, toastT: 0, squeal: 0, hit: 0 };
+  /* ================= REAL DRIFT MANAGER (ported from the Unity asset "Real Drift Manager" by ALIyerEdon) =================
+     Modes: easy = score only | medium = engine heat bar (overheat pauses scoring) | standard = a delay bar must empty before scoring starts | hard = both.
+     Score grows with speed while a wheel slides; the multiplier goes up every second of drifting; a short break (driftTime) is allowed between drifts;
+     hitting a wall wipes the score; the score is banked into the total when the drift ends. */
+  var RDM = { mode: "normal", score: 0, factor: 1, isDrifting: false, saved: true, menuOn: false, factorT: 0, stopT: 0, heat: 0, maxHeat: 300, fill: 1, canDrift: false };
+  var RDM_CFG = { driftTime: 1.0, factorDelay: 1.0, delaySpeed: 10, heatRate: 60 };
+  try { var _dm = localStorage.getItem("touge-driftmode"); if (_dm === "normal" || _dm === "power" || _dm === "delay" || _dm === "delaypower") RDM.mode = _dm; } catch (e) {}
+  function rdmReset() { RDM.score = 0; RDM.factor = 1; RDM.isDrifting = false; RDM.saved = true; RDM.menuOn = false; RDM.factorT = 0; RDM.stopT = 0; RDM.heat = 0; RDM.fill = 1; RDM.canDrift = false; }
+  function rdmUpdate(dt, slipping, mph, inZone) {
+    var power = RDM.mode === "power" || RDM.mode === "delaypower", delay = RDM.mode === "delay" || RDM.mode === "delaypower";
+    if (slipping) { RDM.isDrifting = true; RDM.stopT = 0; }
+    else if (RDM.isDrifting) { RDM.stopT += dt; if (RDM.stopT >= RDM_CFG.driftTime) { RDM.isDrifting = false; RDM.stopT = 0; } }
+    if (RDM.isDrifting) {
+      if (delay && !RDM.canDrift) {                                    // delay bar: must empty before scoring starts (faster when you are fast)
+        RDM.fill = Math.max(0, RDM.fill - 0.2 * dt * RDM_CFG.delaySpeed * (mph / 100));
+        if (RDM.fill <= 0) RDM.canDrift = true;
+      } else {
+        if (slipping && !(power && RDM.heat >= RDM.maxHeat)) RDM.score += (mph / 100) * 60 * dt * (inZone ? 2 : 1);
+        if (!RDM.menuOn) { RDM.menuOn = true; RDM.factor = 1; RDM.factorT = 0; }
+        RDM.saved = false;
+        if (power) RDM.heat = clamp(RDM.heat + (slipping ? 1 : -1) * RDM_CFG.heatRate * dt, 0, RDM.maxHeat);
+      }
+      if (RDM.menuOn) { RDM.factorT += dt; if (RDM.factorT >= RDM_CFG.factorDelay) { RDM.factorT = 0; RDM.factor++; } }
+    } else {
+      RDM.canDrift = false; RDM.fill = 1;
+      if (!RDM.saved) {
+        var gained = Math.round(RDM.score * RDM.factor);
+        RDM.saved = true;
+        if (gained > 0) {
+          G.total += gained; if (window.TUNE) TUNE.earn(gained);
+          if (G.total > G.best) { G.best = G.total; saveBest(); }
+          toast("+" + fmtNum(gained) + " banked  (" + fmtNum(RDM.score) + " x" + RDM.factor + ")", "good");
+        }
+        RDM.score = 0;
+      }
+      if (RDM.menuOn) { RDM.menuOn = false; RDM.factor = 1; }
+      if (power) RDM.heat = Math.max(0, RDM.heat - RDM_CFG.heatRate * dt);
+    }
+    G.chain = RDM.score; G.mult = RDM.factor;                          // the HUD reads these
+  }
   try { G.best = parseInt(localStorage.getItem("touge-best" + MAPSUF) || "0", 10) || 0; G.bestLap = parseFloat(localStorage.getItem("touge-bestlap" + MAPSUF) || "0") || 0; } catch (e) {}
   var keys = {}, touch = { gas: 0, brake: 0, left: 0, right: 0, hand: 0 }, inp = { gas: 0, brake: 0, left: 0, right: 0, hand: 0 };
 
@@ -1639,7 +1749,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function placeAt(i) {
     S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]);
     S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
-    G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false];
+    G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false]; rdmReset();
     skidMarks[0].last = skidMarks[1].last = null;
   }
   placeAt(40);
@@ -1790,7 +1900,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var Fxbf = Fxf * cd - Fyf * sd, Fybf = Fxf * sd + Fyf * cd;
 
     /* rear tyre */
-    var ar = Math.atan2(vr, Math.sqrt(u * u + 0.8));
+    var ar = Math.atan2(vr, Math.sqrt(u * u + 0.8)); S.slipR = Math.abs(ar);
     var rearK = DR.NormalRearGrip + (DR.RearGripDuringDrift - DR.NormalRearGrip) * dgS;                 // smooth grip curve
     rearK += (1 - rearK) * clamp((u - 22) / 30, 0, 0.35);                                              // less loose at very high speed
     if (DRIVE_F > 0.6) rearK += (1 - rearK) * 0.5;                                                     // front-wheel-drive cars drift less
@@ -1869,7 +1979,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
         S.u = S.vx * hs + S.vz * hc; S.v = S.vx * hc - S.vz * hs;
         S.r *= 0.7;
         if (vn > 3) { G.hit = Math.min(1, vn / 14); bump(G.hit); }
-        if (vn > 3.5 && G.chain > 0) { G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; toast("Crash. Chain lost", "bad"); }
+        if (vn > 2 && RDM.score > 0) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; toast("Wall! Drift score lost", "bad"); }
       }
     }
     var gr = GR[wi];
@@ -1912,7 +2022,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
         S.vx *= 1 - loss; S.vz *= 1 - loss; S.u *= 1 - loss; S.v *= 1 - loss;
         if (psi > 0.5) S.r += Math.sign(dAng) * Math.min(psi, 1.2) * 1.2;                      // a sideways landing makes the car swing
         if (impact > 3 || loss > 0.15) { G.hit = Math.min(1, Math.max(impact / 16, loss * 1.5)); bump(G.hit); }
-        if (G.chain > 0 && loss > 0.3) { G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; }
+        if (RDM.score > 0 && loss > 0.3) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; }
         var dist = Math.hypot(S.x - S.ax0, S.z - S.az0), pct = Math.round(loss * 100);
         if (offRoad) { S.off = true; S.offT = 0; toast("OFF THE TRACK! Steer back to the road (-" + pct + "% speed)", "bad"); }
         else if (S.airT > 0.45 && dist > 8) {
@@ -1935,21 +2045,10 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var spd = Math.hypot(S.u, S.v), slip = Math.atan2(Math.abs(S.v), Math.max(Math.abs(S.u), 0.1));
     G.inZone = ZONE[wi] === 1;
     G.topSpeed = Math.max(G.topSpeed, spd);
-    var drifting = S.driftOn && spd > DRIFT.MinDriftSpeed && slip > 0.18 && S.u > 0;
-    if (drifting) {
-      G.driftT += dt; G.grace = 0;
-      G.mult = Math.min(5, 1 + Math.floor(G.driftT / 1.5) * 0.5);
-      G.chain += spd * slip * 10 * G.mult * (G.inZone ? 2 : 1) * dt;
-    } else if (G.chain > 0) {
-      G.grace += dt;
-      if (G.grace > 0.8) {
-        var gained = Math.round(G.chain);
-        G.total += gained; if (window.TUNE) TUNE.earn(gained);
-        if (G.total > G.best) { G.best = G.total; saveBest(); }
-        toast("+" + fmtNum(gained) + " banked", "good");
-        G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0;
-      }
-    }
+    // a drift counts while the car is sliding: our drift state, or a wheel sliding sideways past 0.14 rad with the body also sliding
+    var slipping = !S.air && spd > 4 && (S.driftOn || (Math.max(S.slipR || 0, S.slipF || 0) > 0.14 && slip > 0.1));
+    var drifting = slipping;
+    rdmUpdate(dt, slipping, spd * 2.23694, G.inZone);
     G.lapT += dt;
     G.slip = slip; G.drifting = drifting;
     var rearSlide = !S.air && (spd > 4 || (S.dn || 0) > 0.3) && (slip > 0.16 || S.hand > 0.5 || S.wheelspin > 0.25 || (S.dn || 0) > 0.3);
@@ -2237,6 +2336,15 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       row.appendChild(b);
     });
   })();
+  (function () {                           // drift scoring mode chooser (Real Drift Manager modes)
+    var MODES = [["normal", "Easy", "Just score"], ["power", "Medium", "Engine heat bar"], ["delay", "Standard", "Delay bar first"], ["delaypower", "Hard", "Delay + heat"]];
+    var row = document.getElementById("modeRow"), btns = [];
+    MODES.forEach(function (m) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "mapbtn" + (RDM.mode === m[0] ? " on" : ""); b.innerHTML = "<b></b><small></small>"; b.firstChild.textContent = m[1]; b.lastChild.textContent = m[2];
+      b.addEventListener("click", function () { RDM.mode = m[0]; rdmReset(); try { localStorage.setItem("touge-driftmode", m[0]); } catch (e) {} btns.forEach(function (x, i) { x.classList.toggle("on", MODES[i][0] === RDM.mode); }); });
+      row.appendChild(b); btns.push(b);
+    });
+  })();
   var tunePaused = false;
   if (window.TUNE) {
     TUNE.attach({
@@ -2258,7 +2366,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   var elScore = document.getElementById("score"), elBest = document.getElementById("best"), elChain = document.getElementById("chain"),
       elChainPts = document.getElementById("chainPts"), elChainMult = document.getElementById("chainMult"), elToast = document.getElementById("toast"),
       elLap = document.getElementById("lap"), elBestLap = document.getElementById("bestLap"), elSpeed = document.getElementById("speed"),
-      elVig = document.getElementById("vig"), elNos = document.getElementById("nosFill"), elStreak = document.getElementById("streak"), elZone = document.getElementById("zoneTag"), elGear = document.getElementById("gear"), elRpm = document.getElementById("rpmFill");
+      elHeatBar = document.getElementById("heatBar"), elHeatFill = document.getElementById("heatFill"), elHeatWarn = document.getElementById("heatWarn"), elDelayBar = document.getElementById("delayBar"), elDelayFill = document.getElementById("delayFill"), elVig = document.getElementById("vig"), elNos = document.getElementById("nosFill"), elStreak = document.getElementById("streak"), elZone = document.getElementById("zoneTag"), elGear = document.getElementById("gear"), elRpm = document.getElementById("rpmFill");
   function fmtNum(n) { return Math.round(n).toLocaleString("en-US"); }
   function fmtTime(t) { var m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); }
   function toast(text, cls) { elToast.textContent = text; elToast.className = "on " + cls; G.toastT = 2.2; }
@@ -2266,7 +2374,11 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function hud() {
     elScore.textContent = fmtNum(G.total);
     elBest.textContent = "Best " + fmtNum(G.best);
-    elChain.className = G.chain > 0 ? "on" : "";
+    elChain.className = (RDM.menuOn || G.chain > 0) ? "on" : "";
+    var rPow = RDM.mode === "power" || RDM.mode === "delaypower", rDel = RDM.mode === "delay" || RDM.mode === "delaypower";
+    elHeatBar.style.display = rPow ? "block" : "none"; elHeatFill.style.width = (RDM.heat / RDM.maxHeat * 100) + "%"; elHeatFill.className = RDM.heat / RDM.maxHeat > 0.9 ? "red" : RDM.heat / RDM.maxHeat > 0.7 ? "yellow" : "green";
+    elHeatWarn.textContent = rPow && RDM.heat >= RDM.maxHeat ? "OVERHEATED: cool down" : rPow && RDM.heat / RDM.maxHeat > 0.9 ? "ENGINE OVERHEATING" : "";
+    elDelayBar.style.display = rDel && RDM.isDrifting && !RDM.canDrift ? "block" : "none"; elDelayFill.style.width = (RDM.fill * 100) + "%";
     elChainPts.textContent = fmtNum(G.chain);
     elChainMult.textContent = "×" + G.mult.toFixed(1).replace(".0", "");
     elLap.textContent = fmtTime(G.lapT);
@@ -2354,7 +2466,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     headlight.position.set(S.x + Math.sin(S.h) * 1.9, S.y + 0.9, S.z + Math.cos(S.h) * 1.9);
     headTarget.position.set(S.x + Math.sin(S.h) * 34, S.y - 34 * Math.tan(Math.atan(S.slope)) * 0.5, S.z + Math.cos(S.h) * 34);
     moon.position.set(S.x + 70, S.y + 130, S.z - 50); moon.target.position.set(S.x, S.y, S.z);
-    sky.position.copy(camera.position); moonSpr.position.set(camera.position.x + 560, camera.position.y + 520, camera.position.z - 980);
+    sky.position.copy(camera.position); moonSpr.position.set(camera.position.x + (DIRT ? 760 : 560), camera.position.y + (DIRT ? 330 : 520), camera.position.z - 980);
     ridges.forEach(function (r) { r.position.set(camera.position.x, camera.position.y - 20, camera.position.z); });
 
     var fx = Math.sin(S.h), fz = Math.cos(S.h), lx = Math.cos(S.h), lz = -Math.sin(S.h);
@@ -2362,6 +2474,10 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var on = G.rearSlide && Math.abs(S.u) > 3;
     skidAdd(skidMarks[0], rx0 + lx * 0.88, rz0 + lz * 0.88, lx, lz, on);
     skidAdd(skidMarks[1], rx0 - lx * 0.88, rz0 - lz * 0.88, lx, lz, on);
+    var spdD = Math.hypot(S.vx, S.vz);
+    if (DIRT && !S.air && spdD > 8 && Math.random() < Math.min(0.55, spdD / 45)) {      // a dust cloud behind the rear wheels on dirt
+      puff(rx0 + lx * 0.9 * (Math.random() < 0.5 ? 1 : -1), rz0 + lz * 0.9 * (Math.random() < 0.5 ? 1 : -1), S.vx, S.vz, clamp(spdD / 35, 0.3, 1.1));
+    }
     if (on && Math.random() < 0.55) {
       var amt = clamp(0.5 + G.squeal, 0.4, 1);
       puff(rx0 + lx * 0.88, rz0 + lz * 0.88, S.vx, S.vz, amt);
@@ -2399,7 +2515,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   showCar(0);
   requestAnimationFrame(frame);
-  window.__game = { updateCamera: updateCamera, syncCar: syncCar, BOOST: BOOST, JUMPS: JUMPS, SP: SP, cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
+  window.__game = { RDM: RDM, updateSmoke: updateSmoke, updateCamera: updateCamera, syncCar: syncCar, BOOST: BOOST, JUMPS: JUMPS, SP: SP, cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
 })();
 </script>
 
