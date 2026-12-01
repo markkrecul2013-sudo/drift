@@ -249,13 +249,13 @@
    Angles are in degrees, speeds in m/s (8.5 m/s = about 30 km/h), times in seconds.
    ====================================================================== */
 var DRIFT = {
-  DriftAssistStrength: 1.0,    // 0 = pure physics, 1 = full arcade help (also the slider in the menu, and [ ] keys)
+  DriftAssistStrength: 0.35,    // 0 = pure physics, 1 = full arcade help (also the slider in the menu, and [ ] keys)
   MinDriftSpeed: 7,          // no drift below this speed (about 30 km/h) so the car never spins at low speed
-  TargetDriftAngleMin: 28,     // the assist keeps the drift angle between these two values
-  TargetDriftAngleMax: 48,     // full steering + full gas = this wide (a clean, controlled drift angle like a real drift car)
+  TargetDriftAngleMin: 18,     // the assist keeps the drift angle between these two values
+  TargetDriftAngleMax: 52,     // full steering + full gas = this wide (a clean, controlled drift angle like a real drift car)
   MaxDriftAngle: 75,           // above this the car is gently pulled back instead of spinning
-  EndAngle: 4,                 // drift ends when the angle stays under this for EndAngleTime
-  EndAngleTime: 1.0,
+  EndAngle: 8,                 // drift ends when the angle stays under this for EndAngleTime
+  EndAngleTime: 0.35,
   NormalRearGrip: 1.0,         // multiplier on the rear tyre grip normally
   RearGripDuringDrift: 0.62,   // multiplier on the rear tyre grip while drifting (front grip stays high)
   FrontGripBoost: 0.14,        // a little extra front grip in a drift so steering keeps working
@@ -267,8 +267,8 @@ var DRIFT = {
   DriftSpeedRetention: 1.0,    // 0..1 how much speed the drift keeps (the assist adds a little push)
   SlideMomentum: 0.8,          // 0..1 how freely the car keeps flowing in its drift direction
   FlickKick: 1.1,              // extra swing when you flick from a left drift to a right drift
-  HoldTimeMin: 1.0,            // after you let go of the steering the angle fades over this long (assist 0) ...
-  HoldTimeMax: 3.5,            // ... and this long (assist 1)
+  HoldTimeMin: 0.1,            // after you let go of the steering the angle fades over this long (assist 0) ...
+  HoldTimeMax: 1.0,            // ... and this long (assist 1)
   BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
   BrakeTapWindow: 0.7,         // after a tap you have this long to turn sharply to start the drift
   BrakeTapSteer: 0.45,         // how sharply you must turn after the tap
@@ -289,11 +289,11 @@ var DRIFT = {
   LateralTransferLoss: 0.10,   // grip lost to the weight moving to the outside wheels in hard corners
   /* ---- drift control ---- */
   HandbrakeGripMultiplier: 1.0,// 1 = rear wheels fully locked by the handbrake, lower = weaker handbrake
-  YawDamping: 1.3,             // damps the car's rotation so it does not spin too fast (0 = none, 2 = heavy)
+  YawDamping: 1.0,             // damps the car's rotation so it does not spin too fast (0 = none, 2 = heavy)
   DriftDragReduction: 0.3,     // 0..1 less drag while sliding so long drifts keep their speed
   DriftTurnRate: 0.9,          // rad/s: how much your steering bends the path during a slide (0 = off). Higher = easier to take corners sideways
   ClutchKickPower: 1.6,        // press X: a burst of extra rear wheel spin (0 = off)
-  LimitedSlipDiff: 0.6,        // 0 = open diff, 1 = locked: steadier power slides
+  LimitedSlipDiff: 0.3,        // 0 = open diff, 1 = locked: steadier power slides
   DrivetrainType: "auto",      // "auto" = the car's own, or force "RWD", "AWD" or "FWD"
   /* ---- surfaces and feedback ---- */
   Surface: "auto",             // "auto" (the map decides), "asphalt", "wet", "dirt", "grass", "snow", "ice" (press Y to cycle)
@@ -301,7 +301,7 @@ var DRIFT = {
 };
 var SURFACES = { asphalt: 1.0, wet: 0.78, dirt: 0.82, grass: 0.55, snow: 0.5, ice: 0.28 };    // grip multiplier per surface (snow and ice are very slidy)
 var DRV_OVR = { RWD: 0, AWD: 0.35, FWD: 1 };
-try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(_as)) DRIFT.DriftAssistStrength = Math.min(1, Math.max(0, _as)); } catch (e) {}
+try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(_as)) DRIFT.DriftAssistStrength = Math.min(1, Math.max(0, _as)); } catch (e) {}
 (function () {
   "use strict";
   var TAU = Math.PI * 2;
@@ -2223,7 +2223,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
 
     /* resistance */
     var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5) + (S.off ? 0.28 * M * G0 * sat(u / 1.0) : 0) + (1 - SURFDYN) * 0.5 * M * G0 * sat(u / 1.0);   // grass drags hard
-    var keep = (inp.gas && spTot < 34) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
+    var keep = (inp.gas && spTot < 34) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.75 + 0.25 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
     var kvx = spTot > 0.5 ? u / spTot : 1, kvy = spTot > 0.5 ? v / spTot : 0;     // the retention push acts along the direction of travel, so it keeps speed without changing the slide angle
     Fres *= 1 - DR.DriftDragReduction * dgS;
     var Fx = Fxbf + Fxr - Fres + keep * kvx + (NOS.on ? M * (3 + 9 * NOS.pow) : 0) + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr + keep * kvy;
@@ -2725,7 +2725,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
   function setAssist(v, say) {
     v = clamp(Math.round(v * 20) / 20, 0, 1); DRIFT.DriftAssistStrength = v;
     elAsSl.value = Math.round(v * 100); elAsVal.textContent = Math.round(v * 100) + "%";
-    try { localStorage.setItem("touge-assist2", String(v)); } catch (e) {}
+    try { localStorage.setItem("touge-assist3", String(v)); } catch (e) {}
     if (say) toast("Drift assist " + Math.round(v * 100) + "%" + (v === 0 ? " (pure physics)" : v === 1 ? " (full help)" : ""), "good");
   }
   elAsSl.addEventListener("input", function () { setAssist(elAsSl.value / 100, false); });
