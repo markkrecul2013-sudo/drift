@@ -1105,20 +1105,20 @@
     if (showFlame) flameE = 1;
     if (!opt.quiet) pop(0.8);
   }
-  var prevRev = 0, prevGearFx = 0, nosAcc = 0, alAcc = 0, alNext = 0.1;
+  var popBig = 0, prevRev = 0, prevGearFx = 0, nosAcc = 0, alAcc = 0, alNext = 0.1;
   function updateFlames(dt) {
     if (G.running && !G.holding && !G.paused) {
       var ag = FXT.aggr, speedNow = Math.hypot(S.vx, S.vz);
       // 1) rev limiter crackle: faster and more aggressive with the ECU tune
       if (S.rpm > REVLIM * 0.92 && (inp.gas || inp.rev)) { flameAcc += dt * (8 + 6 * ag); while (flameAcc > 1) { exhaustBurst(1, 0.85, { chance: FXT.pFlame }); flameAcc -= 1; } }
       // 2) lift-off pops: stock = rare, tuned = almost every time, ECU makes the bursts longer
-      if (prevThr > 0.55 && S.thr < 0.45 && S.rpm > 4200 && Math.random() < FXT.liftProb) { popCount += Math.max(1, Math.round((2 + Math.random() * 3) * ag)); popTimer = 0; }
+      if (prevThr > 0.55 && S.thr < 0.45 && S.rpm > 4200 && Math.random() < FXT.liftProb) { popCount += Math.max(2, Math.round((3 + Math.random() * 4) * ag)); popTimer = 0; }
       // 3) a flame burst on upshifts
       var shifting = S.shiftT > 0;
       if (shifting && !prevShift && S.thr > 0.5 && Math.random() < FXT.pFlame) exhaustBurst(1, 1.2, {});
       prevShift = shifting;
       // 4) the queued pops, each with random timing
-      if (popCount > 0) { popTimer -= dt; if (popTimer <= 0) { exhaustBurst(1, 1.0, { chance: FXT.pFlame }); popCount--; popTimer = (0.03 + Math.random() * 0.09) / Math.max(0.6, ag * 0.7); } }
+      if (popCount > 0) { popTimer -= dt; if (popTimer <= 0) { popBig++; exhaustBurst(1, popBig % 3 === 0 ? 1.9 : 1.0, { chance: FXT.pFlame }); popCount--; popTimer = (0.025 + Math.random() * 0.07) / Math.max(0.6, ag * 0.7); } }
       // 5) nitrous: long continuous blue flame
       if (NOS.on) { nosAcc += dt; while (nosAcc > 0.05) { exhaustBurst(1, 1.7, { nitro: true, quiet: Math.random() < 0.75 }); nosAcc -= 0.05; } } else nosAcc = 0;
       // 6) anti-lag crackle (turbo cars with a high ECU level)
@@ -1350,9 +1350,9 @@
     NOS.max = f.nos.tank; NOS.pow = f.nos.pow; NOS.rech = f.nos.recharge; NOS.tank = Math.min(NOS.max, Math.max(NOS.tank, NOS.max * 0.5));
     TUNEV.rollK = f.rollK; TUNEV.bodyY = f.bodyY; TUNEV.camF = f.camF; TUNEV.camR = f.camR; TUNEV.damp = f.damp; TUNEV.stiff = f.stiff;
     FXT.flame = f.fx.exh; FXT.ecu = f.fx.ecu; FXT.aggr = f.fx.aggr; FXT.loud = f.fx.loud; FXT.color = f.fx.color;
-    FXT.size = 0.75 + 0.14 * f.fx.exh + 0.06 * f.fx.ecu;
-    FXT.pFlame = [0.3, 0.5, 0.7, 0.88, 1.0][f.fx.exh];
-    FXT.liftProb = Math.min(1, 0.25 + 0.2 * f.fx.exh + 0.15 * f.fx.ecu);
+    FXT.size = 1.0 + 0.14 * f.fx.exh + 0.06 * f.fx.ecu;
+    FXT.pFlame = [0.6, 0.72, 0.84, 0.94, 1.0][f.fx.exh];
+    FXT.liftProb = Math.min(1, 0.6 + 0.12 * f.fx.exh + 0.1 * f.fx.ecu);
   }
   function applyCar(entry) { if (window.TUNE && entry && entry.id) applyTune(TUNE.final(entry.id)); else applyPhys(entry ? entry.phys : null); }
   var S = { driftLatch: false, y: 0, slope: 0, slopeS: 0, x: 0, z: 0, h: 0, u: 0, v: 0, r: 0, vx: 0, vz: 0, steer: 0, delta: 0, thr: 0, brk: 0, hand: 0, gear: 0, shiftT: 0, rpm: 1000, ax: 0, ay: 0, wheelspin: 0, slipF: 0, idx: 0, brakeOn: false, spin: 0 };
