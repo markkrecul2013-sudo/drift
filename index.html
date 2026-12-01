@@ -294,6 +294,7 @@ var DRIFT = {
   YawDamping: 1.0,             // damps the car's rotation so it does not spin too fast (0 = none, 2 = heavy)
   DriftDragReduction: 0.3,     // 0..1 less drag while sliding so long drifts keep their speed
   DriftTurnRate: 0.9,          // rad/s: how much your steering bends the path during a slide (0 = off). Higher = easier to take corners sideways
+  Damage: 1.0,                 // 0 = indestructible, 1 = hard crashes bend the steering and cost power until you reset (R)
   ClutchKickPower: 1.6,        // press X: a burst of extra rear wheel spin (0 = off)
   LimitedSlipDiff: 0.3,        // 0 = open diff, 1 = locked: steadier power slides
   TyreHeat: 1.0,               // 0 = no tyre temperature model, 1 = realistic (cold tyres grip less, overheated rear tyres go greasy)
@@ -1950,6 +1951,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     return 0;
   }
   function sat(x) { return clamp(x, -1, 1); }
+  var TQA = { i6: 0, i6hi: 0.2, i4: 0.1, i4t: -0.2, i3: 0, i5: -0.1, v6tt: -0.25, v8: -0.1, v8big: -0.3, v10: 0.4, flat6: 0.25, boxer4: -0.1, v4: 0 };   // torque curve lean per engine: <0 = turbo torque low down, >0 = high-revving, peaks near the limiter
+  function tqMul(rpm) { var a = TQA[ENG_OF[(cur && cur.id) || "supra"] || "i6"] || 0; return clamp(1 + a * (rpm / REVLIM - 0.55) * 2, 0.6, 1.3); }
   var AMB_T = 22;                                                                   // ambient temperature (C)
   function tyreLoss(T) { return T < 85 ? 0.10 * Math.pow((85 - T) / 63, 1.3) : T < 125 ? 0 : Math.min(0.16, (T - 125) / 40 * 0.12); }   // cold tyres: up to -10% grip, overheated (>125 C): up to -16%
   function brakeLoss(T) { return T < 350 ? 0 : Math.min(0.45, (T - 350) / 500 * 0.45); }
@@ -2040,7 +2043,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   }
   function placeAt(i) {
     if (FREE) { S.x = MODELMAP.start.x; S.z = MODELMAP.start.z; S.h = MODELMAP.start.h; i = 0; lastFreeX = S.x; lastFreeZ = S.z; } else { S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]); }
-    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.tF = S.tR = 70; S.tB = 60; S.idx = i; S.y = FREE ? gridH(S.x, S.z) : Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
+    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.tF = S.tR = 70; S.tB = 60; S.dmg = 0; S.dmgSide = 0; S.idx = i; S.y = FREE ? gridH(S.x, S.z) : Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
     G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false]; rdmReset();
     skidMarks[0].last = skidMarks[1].last = skidMarks[2].last = skidMarks[3].last = null;
   }
@@ -2154,6 +2157,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       S.delta += (safeD - S.delta) * Math.min(1, gOver * 1.3);
     }
     S.betaPrev = beta;
+    S.delta += (S.dmg || 0) * (S.dmgSide || 1) * 0.04;                       // bent steering: the car pulls to one side
     var cd = Math.cos(S.delta), sd = Math.sin(S.delta);
 
     /* engine, gearbox */
@@ -2176,7 +2180,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     } else TB.cur = 0;
     var tbM = 1 + TB.gain * TB.cur * clamp((rpm - 2500) / 3500, 0, 1);
     /* nitrous: hold N, limited tank that recharges when you let go */
-    var Td = rpm > REVLIM ? 0 : torque(rpm * 7400 / REVLIM) * thrOut * ENG * (1 + 0.22 * dgS) * tbM * (NOS.on ? 1 + NOS.pow : 1);
+    var Td = rpm > REVLIM ? 0 : torque(rpm * 7400 / REVLIM) * tqMul(rpm) * thrOut * ENG * (1 - 0.3 * (S.dmg || 0)) * (1 + 0.22 * dgS) * tbM * (NOS.on ? 1 + NOS.pow : 1);
     var DRVF = (DR.DrivetrainType !== "auto" && DRV_OVR[DR.DrivetrainType] !== undefined) ? DRV_OVR[DR.DrivetrainType] : DRIVE_F;
     var Fdrive = Td * ratio * 0.88 / RW;
     if (S.ck > 0) { S.ck -= dt; Fdrive = Math.max(Fdrive, torque(rpm * 7400 / REVLIM) * ENG * 0.7 * ratio * 0.88 / RW) * (1 + DR.ClutchKickPower * Math.min(1, S.ck / 0.15)); S.rpm = Math.max(S.rpm, REVLIM * 0.85); }
@@ -2269,6 +2273,11 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     S.h += S.r * dt;
   }
 
+  function crashDamage(vn) {                                                // hard hits bend the car: it pulls to one side and loses some power until you reset (R)
+    if (!DRIFT.Damage || vn < 5.5) return;
+    var before = S.dmg || 0; S.dmg = Math.min(1, before + 0.1 * Math.min(1.5, vn / 9) * DRIFT.Damage); S.dmgSide = S.dmgSide || (Math.random() < 0.5 ? -1 : 1);
+    if (Math.floor(S.dmg * 10) > Math.floor(before * 10)) toast("Damage " + Math.round(S.dmg * 100) + "%  (R repairs)", "bad");
+  }
   function sparkBurst(x, z, nx, nz, n) {   // metal-on-barrier sparks, thrown along the direction of travel
     for (var i = 0; i < n; i++) {
       var em = embers[emberIdx++ % embers.length], sp = 3 + Math.random() * 9;
@@ -2295,7 +2304,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
           S.vx *= fhard ? 0.96 : 0.995; S.vz *= fhard ? 0.96 : 0.995;
           var fhs = Math.sin(S.h), fhc = Math.cos(S.h); S.u = S.vx * fhs + S.vz * fhc; S.v = S.vx * fhc - S.vz * fhs;
           S.r *= fhard ? 0.7 : 0.93;
-          if (-fvn > 3) { G.hit = Math.min(1, -fvn / 14); bump(G.hit); }
+          if (-fvn > 3) { G.hit = Math.min(1, -fvn / 14); bump(G.hit); crashDamage(-fvn); }
           if (fhard && RDM.score > 0) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; toast("Wall! Drift score lost", "bad"); }
         }
       } else { lastFreeX = S.x; lastFreeZ = S.z; }
@@ -2322,7 +2331,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
         var hs = Math.sin(S.h), hc = Math.cos(S.h);
         S.u = S.vx * hs + S.vz * hc; S.v = S.vx * hc - S.vz * hs;
         S.r *= hardHit ? 0.7 : 0.93;
-        if (vn > 3) { G.hit = Math.min(1, vn / 14); bump(G.hit); }
+        if (vn > 3) { G.hit = Math.min(1, vn / 14); bump(G.hit); crashDamage(vn); }
         if (hardHit && RDM.score > 0) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; toast("Wall! Drift score lost", "bad"); }
       }
     }
@@ -2928,6 +2937,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     var fxp = S.x + fx * A, fzp = S.z + fz * A, fOn = !S.air && spdD > 10 && ((S.brk > 0.85 && spdD > 16) || S.slipF > 0.24);       // front tyres leave marks when they lock under braking or push wide
     skidAdd(skidMarks[2], fxp + lx * 0.86, fzp + lz * 0.86, lx, lz, fOn);
     skidAdd(skidMarks[3], fxp - lx * 0.86, fzp - lz * 0.86, lx, lz, fOn);
+    if ((S.dmg || 0) > 0.45 && !S.air && Math.random() < 0.25) puff(S.x + fx * (A + 0.7), S.z + fz * (A + 0.7), S.vx * 0.3, S.vz * 0.3, 0.45);   // a damaged engine smokes
     if (fOn && Math.random() < 0.3) { puff(fxp + lx * 0.86, fzp + lz * 0.86, S.vx, S.vz, 0.35); puff(fxp - lx * 0.86, fzp - lz * 0.86, S.vx, S.vz, 0.35); }
     if (rainOn && !S.air && spdD > 14 && Math.random() < Math.min(0.5, spdD / 70)) {                                    // water spray behind the wheels in the rain
       puff(rx0 + lx * 0.9 * (Math.random() < 0.5 ? 1 : -1), rz0 + lz * 0.9 * (Math.random() < 0.5 ? 1 : -1), S.vx * 0.6, S.vz * 0.6, clamp(spdD / 60, 0.2, 0.6));
