@@ -920,6 +920,10 @@
     } catch (e) { failCar(id, e); }
   }
 
+  /* garage showroom turntable: a flat plate so the car never tilts or floats on the sloped road */
+  var plate = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.5, 1.0, 56), new THREE.MeshStandardMaterial({ color: 0x1b1f2b, roughness: 0.38, metalness: 0.55 }));
+  var plateRing = new THREE.Mesh(new THREE.RingGeometry(4.0, 4.25, 56), new THREE.MeshBasicMaterial({ color: 0xffa31a, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+  plateRing.rotation.x = -Math.PI / 2; plate.add(plateRing); plateRing.position.y = 0.51; plate.receiveShadow = true; plate.visible = false; scene.add(plate);
   var contact = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 5.6), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
   contact.rotation.x = -Math.PI / 2; contact.position.y = 0.04; contact.scale.set(1.2, 1.2, 1);
   scene.add(contact);
@@ -1788,15 +1792,18 @@
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   }
   function syncCar(dt) {
-    cur.group.position.set(S.x, S.y, S.z);
+    var inMenu = !startEl.hidden;
+    plate.visible = inMenu;
+    cur.group.position.set(S.x, S.y + (inMenu ? 0.32 : 0), S.z);
     cur.group.rotation.order = "YXZ";
     cur.group.rotation.y = S.h;
-    cur.group.rotation.x = Math.atan(S.slopeS);
-    cur.bodyG.rotation.z = clamp(S.ay * 0.0065, -0.08, 0.08);
-    cur.bodyG.rotation.x = clamp(-S.ax * 0.0042, -0.05, 0.05);
+    cur.group.rotation.x = inMenu ? 0 : Math.atan(S.slopeS);
+    if (inMenu) { plate.position.set(S.x, S.y - 0.2, S.z); cur.bodyG.rotation.set(0, 0, 0); cur.bodyG.position.y = 0; }
+    if (!inMenu) { cur.bodyG.rotation.z = clamp(S.ay * 0.0065, -0.08, 0.08);
+    cur.bodyG.rotation.x = clamp(-S.ax * 0.0042, -0.05, 0.05); }
     var spdA = Math.min(Math.abs(S.u) / 40, 1), tt = performance.now() * 0.001;
-    cur.bodyG.position.y = (Math.sin(tt * 31 + S.z * 0.7) * 0.0035 + Math.sin(tt * 53 + S.x) * 0.0025) * spdA + (S.rpm < 1800 ? Math.sin(tt * 48) * 0.0012 : 0);   // road buzz and idle shake
-    cur.bodyG.rotation.z += Math.sin(tt * 23 + S.x * 0.4) * 0.0016 * spdA;
+    if (!inMenu) cur.bodyG.position.y = (Math.sin(tt * 31 + S.z * 0.7) * 0.0035 + Math.sin(tt * 53 + S.x) * 0.0025) * spdA + (S.rpm < 1800 ? Math.sin(tt * 48) * 0.0012 : 0);   // road buzz and idle shake
+    if (!inMenu) cur.bodyG.rotation.z += Math.sin(tt * 23 + S.x * 0.4) * 0.0016 * spdA;
     var rot = (S.u / RW) * dt;
     for (var i = 0; i < cur.wheels.length; i++) {
       var w = cur.wheels[i];
