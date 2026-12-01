@@ -258,8 +258,7 @@ var DRIFT = {
   BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
   BrakeTapWindow: 0.7,         // after a tap you have this long to turn sharply to start the drift
   BrakeTapSteer: 0.45,         // how sharply you must turn after the tap
-  SlideKeep: 0.65,              // 0..1 in a slide the car keeps travelling in the same direction instead of being dragged round to where the nose points (drive sideways along the road)
-  DriftPush: 0.5,             // strength of the push that keeps your speed in a slide
+  DriftPush: 0.45,             // strength of the push that keeps your speed in a slide
   SpinGuard: 0.85,             // 0..1 safety net: if the car swings past about 60 degrees or spins fast it is caught before it loops (works in any assist level)
   SteeringSmoothing: 0.5,      // 0 = snappy keyboard steering, 1 = very smooth
   DonutMaxSpeed: 15,           // donuts: hold drift button or handbrake + gas + full steering below this speed
@@ -1937,13 +1936,13 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
 
     /* resistance */
     var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5) + (S.off ? 0.28 * M * G0 * sat(u / 1.0) : 0);   // grass drags hard
-    var keep = (inp.gas && spTot < 30) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
+    var keep = (inp.gas && spTot < 32) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
     var kvx = spTot > 0.5 ? u / spTot : 1, kvy = spTot > 0.5 ? v / spTot : 0;     // the retention push acts along the direction of travel, so it keeps speed without changing the slide angle
     var Fx = Fxbf + Fxr - Fres + keep * kvx + (NOS.on ? M * (3 + 9 * NOS.pow) : 0) + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr + keep * kvy;
     var Mz = A * Fybf - B * Fyr - (S.gOver || 0) * 5500 * S.r - 700 * S.r - (Math.abs(beta) > 0.9 ? 1800 * S.r : 0) - 1500 * S.r * dgS * (1 - 0.3 * DR.SlideMomentum) - (driftOn && Math.abs(S.r) > 1.2 ? 4000 * S.r * (Math.abs(S.r) - 1.2) : 0);
 
     S.u += (Fx / M + v * S.r) * dt;
-    S.v += (((Fybf + Fyr) * (1 - DR.SlideKeep * dgS) + keep * kvy) / M - u * S.r) * dt;     // sideways force reduced in a slide: the path keeps its direction
+    S.v += (Fy / M - u * S.r) * dt;
     S.r += (Mz / IZ) * dt;
     S.ax += (Fx / M - S.ax) * Math.min(1, dt * 6);
     S.ay += (Fy / M - S.ay) * Math.min(1, dt * 6);
