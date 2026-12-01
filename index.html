@@ -128,6 +128,7 @@
   <div id="tools">
     <button class="tool" id="resetBtn" type="button">Reset (R)</button>
     <button class="tool" id="carBtn" type="button">Garage (G)</button>
+    <button class="tool" id="tuneBtn" type="button">Tune (U)</button>
     <button class="tool" id="paintBtn" type="button">Paint (C)</button>
     <button class="tool" id="camBtn" type="button">Camera (V)</button>
     <button class="tool" id="rainBtn" type="button">Rain (T)</button>
@@ -173,6 +174,7 @@
       <div class="label">Paint</div>
       <div class="swatches" id="swatches"></div>
       <button id="go" type="button" disabled>Loading…</button>
+      <button id="tuneMenuBtn" type="button" class="tool" style="width:100%;margin-top:8px;padding:12px;font-size:15px">Tune this car (U)</button>
       <details class="help">
         <summary>Controls</summary>
         <div class="keys">
@@ -197,6 +199,8 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="tune-config.js"></script>
+<script src="tune-core.js"></script>
 <script>
 (function () {
   "use strict";
@@ -1016,7 +1020,7 @@
     new THREE.TextureLoader().load("flames.png", function (t) {
       t.encoding = THREE.sRGBEncoding; flameAtlas = t;
       for (var k = 0; k < FLAME_CELLS; k++) cellGeos.push(makeCellGeo(k));
-      for (var i = 0; i < 14; i++) {
+      for (var i = 0; i < 28; i++) {
         var pm = new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
         var pg = new THREE.Group(); pg.rotation.order = "YZX";
         var va = new THREE.Mesh(cellGeos[0], pm), ha = new THREE.Mesh(cellGeos[1], pm); ha.rotation.x = Math.PI / 2;
@@ -1025,6 +1029,26 @@
       }
     }, undefined, function () {});
   } catch (e) {}
+  /* flame colours: the orange atlas is recoloured once per colour by remixing the RGB channels */
+  var FLAME_TEX = {};
+  function flameTexFor(id) {
+    if (!flameAtlas || id === "orange") return flameAtlas;
+    if (FLAME_TEX[id]) return FLAME_TEX[id];
+    try {
+      var im = flameAtlas.image, cv = document.createElement("canvas"); cv.width = im.width; cv.height = im.height;
+      var cx = cv.getContext("2d"); cx.drawImage(im, 0, 0);
+      var d = cx.getImageData(0, 0, cv.width, cv.height), a = d.data;
+      for (var i = 0; i < a.length; i += 4) {
+        var r = a[i], g = a[i + 1], b = a[i + 2], R, G, B;
+        if (id === "blue") { R = g * 0.35 + r * 0.1; G = g * 0.5 + r * 0.18; B = r + g * 0.2; }
+        else if (id === "green") { R = g * 0.45; G = r; B = b * 0.3 + g * 0.1; }
+        else { R = r * 0.7 + b * 0.1; G = g * 0.25; B = r; }
+        a[i] = Math.min(255, R); a[i + 1] = Math.min(255, G); a[i + 2] = Math.min(255, B);
+      }
+      cx.putImageData(d, 0, 0);
+      var tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; FLAME_TEX[id] = tex; return tex;
+    } catch (e) { return flameAtlas; }
+  }
   function exhaustOf(entry) {
     if (entry.exh) return entry.exh;
     var d = entry.def, sc = (entry.group.scale && entry.group.scale.x) || 1, tips = [];
@@ -1040,14 +1064,19 @@
     entry.exh = { tips: tips, z: tips.length ? tips[0].z : -2.2, y: tips.length ? tips[0].y : 0.3, x: tips.length ? tips[0].x : 0 };
     return entry.exh;
   }
-  function exhaustBurst(n, size) {
+  /* opt: { nitro: blue continuous flame, quiet: skip the bang sound, chance: probability that a visible flame appears } */
+  function exhaustBurst(n, size, opt) {
     var ex = exhaustOf(cur);
     if (!ex.tips.length) return;
+    opt = opt || {};
+    var nitro = !!opt.nitro, showFlame = nitro || opt.chance === undefined || Math.random() < opt.chance;
+    size *= FXT.size * (nitro ? 1 : (0.75 + Math.random() * 0.5)) * (1 + Math.min(Math.hypot(S.vx, S.vz), 60) * 0.008);   // random size, longer when fast
     var fx = Math.sin(S.h), fz = Math.cos(S.h), lx = Math.cos(S.h), lz = -Math.sin(S.h);
     ex.tips.forEach(function (tp) {
       var sd = tp.x >= 0 ? 1 : -1;
-      if (flameAtlas && pjets.length) {
-        var pj = pjets[pjetIdx++ % pjets.length];
+      if (!showFlame) { /* a pop with no visible flame: just sparks, smoke and sound */ }
+      else if (flameAtlas && pjets.length) {
+        var pj = pjets[pjetIdx++ % pjets.length]; pj.m.map = flameTexFor(nitro ? "blue" : FXT.color);
         pj.life = pj.max = 0.16 + Math.random() * 0.2; pj.sd = sd; pj.len = (1.4 + Math.random() * 1.5) * size; pj.wid = pj.len * 0.5 * (0.85 + Math.random() * 0.3);
         pj.ox = tp.x; pj.oy = tp.y; pj.oz = tp.z; pj.spread = (Math.random() - 0.5) * 0.12; pj.swap = 0; pj.cell = pickCell();
         setFlameCell(pj, pj.cell); pj.g.visible = true;
@@ -1056,10 +1085,12 @@
         j.life = j.max = 0.12 + Math.random() * 0.2; j.sd = sd; j.len = (1.4 + Math.random() * 1.5) * size; j.wid = (0.42 + Math.random() * 0.22) * (0.85 + 0.25 * size);
         j.ox = tp.x; j.oy = tp.y; j.oz = tp.z; j.spread = (Math.random() - 0.5) * 0.12; j.m.uniforms.uSeed.value = Math.random(); j.g.visible = true;
       }
-      var f = flames[flameIdx++ % flames.length];
-      f.life = f.max = 0.06 + Math.random() * 0.05; f.size = 0.7 * size; f.vx = f.vy = f.vz = 0;
-      f.s.userData.attach = { ox: tp.x, oy: tp.y, oz: tp.z - 0.08 }; f.s.visible = true;
-      var px = S.x + fx * tp.z + lx * tp.x, pz = S.z + fz * tp.z + lz * tp.x, py = S.y + tp.y, ne = 7 + ((Math.random() * 9) | 0);
+      if (showFlame) {
+        var f = flames[flameIdx++ % flames.length];
+        f.life = f.max = 0.06 + Math.random() * 0.05; f.size = 0.7 * size; f.vx = f.vy = f.vz = 0;
+        f.s.userData.attach = { ox: tp.x, oy: tp.y, oz: tp.z - 0.08 }; f.s.visible = true;
+      }
+      var px = S.x + fx * tp.z + lx * tp.x, pz = S.z + fz * tp.z + lz * tp.x, py = S.y + tp.y, ne = (showFlame ? 7 : 3) + ((Math.random() * 9) | 0);
       for (var e = 0; e < ne; e++) {
         var em = embers[emberIdx++ % embers.length], sp = 5 + Math.random() * 10;
         em.life = em.max = 0.35 + Math.random() * 0.6; em.size = 0.09 + Math.random() * 0.12;
@@ -1069,18 +1100,27 @@
       }
       if (Math.random() < 0.6) puff(px - fx * 0.5, pz - fz * 0.5, S.vx * 0.5 - fx * 2.5, S.vz * 0.5 - fz * 2.5, 0.3);
     });
-    flameE = 1;
-    pop(0.8);
+    if (showFlame) flameE = 1;
+    if (!opt.quiet) pop(0.8);
   }
-  var prevRev = 0, prevGearFx = 0;
+  var prevRev = 0, prevGearFx = 0, nosAcc = 0, alAcc = 0, alNext = 0.1;
   function updateFlames(dt) {
     if (G.running && !G.holding && !G.paused) {
-      if (S.rpm > 6800 && (inp.gas || inp.rev)) { flameAcc += dt * 16; while (flameAcc > 1) { exhaustBurst(1, 0.95); flameAcc -= 1; } }
-      if (prevThr > 0.55 && S.thr < 0.45 && S.rpm > 4200) { popCount += 3 + ((Math.random() * 3) | 0); popTimer = 0; }
+      var ag = FXT.aggr, speedNow = Math.hypot(S.vx, S.vz);
+      // 1) rev limiter crackle: faster and more aggressive with the ECU tune
+      if (S.rpm > REVLIM * 0.92 && (inp.gas || inp.rev)) { flameAcc += dt * (8 + 6 * ag); while (flameAcc > 1) { exhaustBurst(1, 0.85, { chance: FXT.pFlame }); flameAcc -= 1; } }
+      // 2) lift-off pops: stock = rare, tuned = almost every time, ECU makes the bursts longer
+      if (prevThr > 0.55 && S.thr < 0.45 && S.rpm > 4200 && Math.random() < FXT.liftProb) { popCount += Math.max(1, Math.round((2 + Math.random() * 3) * ag)); popTimer = 0; }
+      // 3) a flame burst on upshifts
       var shifting = S.shiftT > 0;
-      if (shifting && !prevShift && S.thr > 0.5) popCount += 2;
+      if (shifting && !prevShift && S.thr > 0.5 && Math.random() < FXT.pFlame) exhaustBurst(1, 1.2, {});
       prevShift = shifting;
-      if (popCount > 0) { popTimer -= dt; if (popTimer <= 0) { exhaustBurst(2, 1.05); popCount--; popTimer = 0.03 + Math.random() * 0.09; } }
+      // 4) the queued pops, each with random timing
+      if (popCount > 0) { popTimer -= dt; if (popTimer <= 0) { exhaustBurst(1, 1.0, { chance: FXT.pFlame }); popCount--; popTimer = (0.03 + Math.random() * 0.09) / Math.max(0.6, ag * 0.7); } }
+      // 5) nitrous: long continuous blue flame
+      if (NOS.on) { nosAcc += dt; while (nosAcc > 0.05) { exhaustBurst(1, 1.7, { nitro: true, quiet: Math.random() < 0.75 }); nosAcc -= 0.05; } } else nosAcc = 0;
+      // 6) anti-lag crackle (turbo cars with a high ECU level)
+      if (TB.antilag && S.thr < 0.2 && S.rpm > 4500 && speedNow > 8) { alAcc += dt; if (alAcc > alNext) { exhaustBurst(1, 0.9, { chance: 0.7 }); alAcc = 0; alNext = 0.06 + Math.random() * 0.12; } }
       prevThr = S.thr;
       if (prevRev && !inp.rev && S.rpm > 4200) popCount += 3 + ((Math.random() * 3) | 0);
       prevRev = inp.rev;
@@ -1292,6 +1332,27 @@
     M = p.M; A = p.A; B = p.B; L = A + B; HCG = p.hcg; IZ = M * A * B * 0.95;
     MUF = p.muf * GRIPK; MUR = p.mur * GRIPK; ENG = p.eng; CDA = p.cda; DRIVE_F = p.drive_f; DOWNF = p.downf; BRKF = Math.pow(p.muf * GRIPK / 1.38, 0.8);
   }
+  /* ================= TUNING: values the physics reads. TUNE.final() fills them through applyTune() ================= */
+  var REVLIM = 7400, SHIFT_T = 0.2, BIAS = 0.62;
+  var TB = { gain: 0, lag: 0.8, cur: 0, kind: "turbo", lvl: 0, antilag: false };         // turbo / supercharger state (cur = spooled boost 0..1)
+  var NOS = { tank: 0, max: 0, pow: 0, rech: 0, on: false };                           // nitrous
+  var TUNEV = { rollK: 1, bodyY: 0, camF: -1.5, camR: -1, damp: 1, stiff: 1 };         // suspension look/feel
+  var FXT = { size: 0.75, aggr: 1, loud: 0.8, flame: 0, ecu: 0, color: "orange", pFlame: 0.3, liftProb: 0.25 };   // flame behaviour
+  function applyTune(f) {
+    var ph = (cur && cur.phys) || {};
+    applyPhys(Object.assign({}, ph, { M: f.mass, hp: f.hp, hcg: f.hcg, muf: f.muf, mur: f.mur, cda: f.cda, downf: f.downf }));
+    BRKF *= f.brakeMul;
+    GEARS = f.gears.slice(); FINAL = f.final; S.gear = Math.min(S.gear, GEARS.length - 1);
+    REVLIM = f.revLim; SHIFT_T = f.shiftTime; BIAS = f.bias;
+    TB.gain = f.turbo.gain; TB.lag = f.turbo.lag; TB.kind = f.turbo.kind; TB.lvl = f.fx.turboLvl; TB.antilag = f.fx.ecu >= 3 && f.fx.turboLvl >= 1 && f.turbo.kind === "turbo";
+    NOS.max = f.nos.tank; NOS.pow = f.nos.pow; NOS.rech = f.nos.recharge; NOS.tank = Math.min(NOS.max, Math.max(NOS.tank, NOS.max * 0.5));
+    TUNEV.rollK = f.rollK; TUNEV.bodyY = f.bodyY; TUNEV.camF = f.camF; TUNEV.camR = f.camR; TUNEV.damp = f.damp; TUNEV.stiff = f.stiff;
+    FXT.flame = f.fx.exh; FXT.ecu = f.fx.ecu; FXT.aggr = f.fx.aggr; FXT.loud = f.fx.loud; FXT.color = f.fx.color;
+    FXT.size = 0.75 + 0.14 * f.fx.exh + 0.06 * f.fx.ecu;
+    FXT.pFlame = [0.3, 0.5, 0.7, 0.88, 1.0][f.fx.exh];
+    FXT.liftProb = Math.min(1, 0.25 + 0.2 * f.fx.exh + 0.15 * f.fx.ecu);
+  }
+  function applyCar(entry) { if (window.TUNE && entry && entry.id) applyTune(TUNE.final(entry.id)); else applyPhys(entry ? entry.phys : null); }
   var S = { driftLatch: false, y: 0, slope: 0, slopeS: 0, x: 0, z: 0, h: 0, u: 0, v: 0, r: 0, vx: 0, vz: 0, steer: 0, delta: 0, thr: 0, brk: 0, hand: 0, gear: 0, shiftT: 0, rpm: 1000, ax: 0, ay: 0, wheelspin: 0, slipF: 0, idx: 0, brakeOn: false, spin: 0 };
   var G = { cpHit: [false, false, false], topSpeed: 0, runStartTotal: 0, holding: false, inZone: false, running: false, total: 0, best: 0, chain: 0, driftT: 0, mult: 1, grace: 0, lapT: 0, bestLap: 0, passedHalf: false, lastIdx: 0, toastT: 0, squeal: 0, hit: 0 };
   try { G.best = parseInt(localStorage.getItem("touge-best") || "0", 10) || 0; G.bestLap = parseFloat(localStorage.getItem("touge-bestlap") || "0") || 0; } catch (e) {}
@@ -1352,13 +1413,23 @@
     if (Math.abs(u) < 14) rpm = Math.max(rpm, 1100 + thrOut * 5800 * (1 - Math.min(1, Math.abs(u) / 14)));
     if (S.shiftT > 0) { S.shiftT -= dt; thrOut = 0; }
     else if (rev === 0) {
-      if (rpm > (driftOn ? 7250 : 6900) && S.gear < 5 && Math.abs(u) > 5) { S.gear++; S.shiftT = 0.2; }
+      if (rpm > REVLIM * (driftOn ? 0.98 : 0.932) && S.gear < GEARS.length - 1 && Math.abs(u) > 5) { S.gear++; S.shiftT = SHIFT_T; }
       else if (rpm < 2700 && S.gear > 0 && u > 0) { S.gear--; }
     }
     ratio = GEARS[S.gear] * FINAL;
     rpm = Math.max(1100, (Math.abs(u) / RW) * ratio * 60 / TAU);
     if (Math.abs(u) < 14) rpm = Math.max(rpm, 1100 + thrOut * 5800 * (1 - Math.min(1, Math.abs(u) / 14)));
-    var Td = rpm > 7400 ? 0 : torque(rpm) * thrOut * ENG * (driftOn ? 1.22 : 1);
+    /* turbo spool: boost builds with throttle and rpm, with lag; superchargers spool almost instantly */
+    if (TB.gain > 0) {
+      var want = thrOut * clamp((rpm - 2000) / 3000, 0, 1);
+      if (TB.antilag && thrOut < 0.1 && rpm > 4500) want = 0.65;              // anti-lag keeps the turbo spinning
+      TB.cur += (want - TB.cur) * Math.min(1, (TB.lag > 0.02 ? dt / TB.lag : 1) * (want > TB.cur ? 1 : 2.5));
+    } else TB.cur = 0;
+    var tbM = 1 + TB.gain * TB.cur * clamp((rpm - 2500) / 3500, 0, 1);
+    /* nitrous: hold N, limited tank that recharges when you let go */
+    NOS.on = !!inp.nos && NOS.max > 0 && NOS.tank > 0.05 && S.thr > 0.5;
+    if (NOS.on) NOS.tank = Math.max(0, NOS.tank - dt); else if (NOS.max > 0 && !inp.nos) NOS.tank = Math.min(NOS.max, NOS.tank + NOS.rech * dt);
+    var Td = rpm > REVLIM ? 0 : torque(rpm * 7400 / REVLIM) * thrOut * ENG * (driftOn ? 1.22 : 1) * tbM * (NOS.on ? 1 + NOS.pow : 1);
     var Fdrive = Td * ratio * 0.88 / RW;
     if (rev > 0) Fdrive = -rev * 5200 * (Math.abs(u) > 9 ? 0 : 1);
     if (thrOut < 0.05 && rev === 0) Fdrive -= sat(u) * (250 + 70 * GEARS[S.gear]);
@@ -1374,7 +1445,7 @@
     var af = Math.atan2(wt, Math.sqrt(wl * wl + 0.8));
     var dfk = 1 + DOWNF * Math.min(u * u, 3600) / 3600 * 0.6;
     var maxF = MUF * WET * dfk * Fzf;
-    var Fxf = -sat(wl / 0.8) * Math.min(brkOut * BRK * 0.62, 0.97 * maxF, stopLim) + Fdrive * DRIVE_F;
+    var Fxf = -sat(wl / 0.8) * Math.min(brkOut * BRK * BIAS, 0.97 * maxF, stopLim) + Fdrive * DRIVE_F;
     Fxf = clamp(Fxf, -0.97 * maxF, 0.97 * maxF);
     var Fyf = -maxF * Math.sin(CT * Math.atan(BT * af));
     var ratF = Math.min(Math.abs(Fxf) / maxF, 0.98);
@@ -1385,7 +1456,7 @@
     /* rear tyre */
     var ar = Math.atan2(vr, Math.sqrt(u * u + 0.8));
     var maxR = MUR * WET * dfk * Fzr * (driftOn && S.gear <= 3 && thrOut > 0.5 ? 0.73 : 1);
-    var Fxr = Fdrive * (1 - DRIVE_F) - sat(u / 0.8) * Math.min(brkOut * BRK * 0.38, 0.97 * maxR, stopLim);
+    var Fxr = Fdrive * (1 - DRIVE_F) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
     S.wheelspin = Math.max(0, Math.abs(Fxr) / maxR - 1);
     var Fyr = -maxR * Math.sin(CT * Math.atan(BT * ar));
     var ratR = Math.min(Math.abs(Fxr) / maxR, 1);
@@ -1412,7 +1483,7 @@
     var rpmT = rpm * (1 + 0.45 * Math.min(S.wheelspin, 1));
     if (S.revAmt > 0.01 && thrOut < 0.05) rpmT = Math.max(rpmT, 1100 + 6700 * S.revAmt);
     S.rpm += (rpmT - S.rpm) * Math.min(1, dt * 16);
-    if (S.rpm > 7400) S.rpm = 7400 - Math.random() * 250;
+    if (S.rpm > REVLIM) S.rpm = REVLIM - Math.random() * 250;
     if (Math.abs(S.u) < 0.12 && Math.abs(S.v) < 0.12 && thrOut < 0.02 && rev < 0.02) { S.u *= 0.9; S.v *= 0.9; S.r *= 0.9; }
 
     var hs = Math.sin(S.h), hc = Math.cos(S.h);
@@ -1476,7 +1547,7 @@
       G.grace += dt;
       if (G.grace > 0.8) {
         var gained = Math.round(G.chain);
-        G.total += gained;
+        G.total += gained; if (window.TUNE) TUNE.earn(gained);
         if (G.total > G.best) { G.best = G.total; saveBest(); }
         toast("+" + fmtNum(gained) + " banked", "good");
         G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0;
@@ -1527,12 +1598,12 @@
     AU.o4.frequency.setTargetAtTime(f * 1.007, t, 0.03);
     AU.lfo.frequency.setTargetAtTime(Math.max(6, f * 0.5), t, 0.05);
     AU.lfoG.gain.setTargetAtTime(0.012 + 0.02 * (1 - thr), t, 0.05);
-    // turbo: boost builds with load and rpm, whistle rises with it, blow-off psshh when the throttle is shut
-    var want = thr * clamp((S.rpm - 2500) / 4000, 0, 1);
-    AU.boost += (want - AU.boost) * 0.04;
-    AU.tw.frequency.setTargetAtTime(1800 + AU.boost * 5200, t, 0.06);
-    AU.twg.gain.setTargetAtTime(AU.boost * 0.018 * (muted ? 0 : 1), t, 0.06);
-    if (AU.prevThr > 0.7 && S.thr < 0.35 && AU.boost > 0.35 && S.rpm > 3000) blowOff(AU.boost);
+    // turbo / supercharger sound comes from the tune: whistle follows the spooled boost, blow-off valve when you lift
+    var sc = TB.kind === "supercharger";
+    AU.boost = TB.cur;
+    AU.tw.frequency.setTargetAtTime(sc ? 900 + S.rpm * 0.75 : 1800 + AU.boost * 5200, t, 0.06);
+    AU.twg.gain.setTargetAtTime(TB.gain > 0 ? (sc ? 0.010 * thr : AU.boost * 0.012 * (1 + 0.25 * TB.lvl)) * (muted ? 0 : 1) : 0, t, 0.06);
+    if (!sc && TB.gain > 0 && AU.prevThr > 0.7 && S.thr < 0.35 && AU.boost > 0.35 && S.rpm > 3000) blowOff(AU.boost);
     AU.prevThr = S.thr;
     AU.eg.gain.setTargetAtTime(0.045 + 0.1 * thr + 0.03 * (S.rpm / 7400), t, 0.05);
     AU.lp.frequency.setTargetAtTime(380 + S.rpm * 0.3 + thr * 700, t, 0.05);
@@ -1540,7 +1611,7 @@
     AU.squeal.bp.frequency.setTargetAtTime(1000 + Math.abs(S.u) * 9 + G.squeal * 300, t, 0.05);
     AU.wind.g.gain.setTargetAtTime(Math.min(Math.abs(S.u) / 60, 1) * 0.2, t, 0.1);
     AU.wind.bp.frequency.setTargetAtTime(300 + Math.abs(S.u) * 12, t, 0.1);
-    AU.rain.g.gain.setTargetAtTime(rainOn ? 0.1 : 0, t, 0.3);
+    AU.rain.g.gain.setTargetAtTime((rainOn ? 0.1 : 0) + (NOS.on ? 0.1 : 0), t, 0.3);
     AU.master.gain.setTargetAtTime(muted ? 0 : 0.5, t, 0.05);
   }
   function blowOff(k) {
@@ -1549,18 +1620,19 @@
       var bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(5200, t); bp.frequency.exponentialRampToValueAtTime(1800, t + 0.45); bp.Q.value = 1.2;
       var g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * k, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
       n.connect(bp); bp.connect(g); g.connect(AU.master); n.start(t, Math.random()); n.stop(t + 0.55);
-      AU.boost *= 0.3;
+      TB.cur *= 0.4;
     } catch (e) {}
   }
   function pop(k) {
     if (!AU) return;
+    k *= FXT.loud * (0.85 + Math.random() * 0.3);
     try {
       var ctx = AU.ctx, t = ctx.currentTime;
       var n = ctx.createBufferSource(); n.buffer = AU.nb;
-      var hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 1300 + Math.random() * 1500;
+      var hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = (1300 + Math.random() * 1500) / (0.8 + 0.25 * FXT.loud);
       var g = ctx.createGain(); g.gain.setValueAtTime(0.55 * k, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + Math.random() * 0.06);
       n.connect(hp); hp.connect(g); g.connect(AU.master); n.start(t); n.stop(t + 0.16);
-      var o = ctx.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+      var o = ctx.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime((150 * (0.85 + Math.random() * 0.3)) / (0.75 + 0.3 * FXT.loud), t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
       var g2 = ctx.createGain(); g2.gain.setValueAtTime(0.5 * k, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
       o.connect(g2); g2.connect(AU.master); o.start(t); o.stop(t + 0.2);
     } catch (e) {}
@@ -1585,6 +1657,7 @@
     inp.right = kd("KeyD", "ArrowRight") || touch.right;
     inp.hand = kd("Space", "ShiftLeft") || touch.hand;
     inp.rev = keys.KeyH ? 1 : 0;
+    inp.nos = keys.KeyN || touch.nos ? 1 : 0;
   }
   var startEl = document.getElementById("start");
   function checkpoint(i) {
@@ -1661,7 +1734,7 @@
         cur = CARS[0]; cur.group.visible = true; applyPhys(null); placeAt(40);
         elCarName.textContent = d.name + " (could not load)"; elGo.disabled = false; elGo.textContent = "Start with the built-in car"; menuReady = true; return;
       }
-      cur = entry; cur.group.visible = true; applyPhys(entry.phys); placeAt(40);
+      cur = entry; cur.group.visible = true; applyCar(entry); placeAt(40);
       menuReady = true; updateMenu(d, entry);
     });
   }
@@ -1685,6 +1758,9 @@
   function toggleCam() { camMode = (camMode + 1) % 3; }
   document.getElementById("go").addEventListener("click", begin);
   window.addEventListener("keydown", function (e) {
+    if (e.target && e.target.tagName === "INPUT") return;                  // typing a preset name
+    if (window.TUNE && TUNE.isOpen()) { if (e.code === "KeyU") TUNE.close(); return; }
+    if (e.code === "KeyU" && !e.repeat) { e.preventDefault(); if (window.TUNE) TUNE.open(); return; }
     if (G.holding && (e.code === "Enter" || e.code === "Space")) { e.preventDefault(); restartRun(); return; }
     if (!startEl.hidden) {
       if (e.code === "ArrowLeft" || e.code === "KeyA") { e.preventDefault(); showCar(menuIdx - 1); return; }
@@ -1721,6 +1797,19 @@
   document.getElementById("rainBtn").addEventListener("click", function () { setRain(!rainOn); });
   document.getElementById("qualBtn").addEventListener("click", toggleQuality);
   document.getElementById("carBtn").addEventListener("click", nextCar);
+  var tunePaused = false;
+  if (window.TUNE) {
+    TUNE.attach({
+      getCarId: function () { return cur && cur.id; },
+      getCarDef: function (id) { return GARAGE_BY_ID[id]; },
+      apply: applyTune,                                        // called when the tuning menu closes: no respawn needed
+      pause: function () { tunePaused = G.running && !G.paused; if (tunePaused) G.paused = true; },
+      resume: function () { if (tunePaused) G.paused = false; tunePaused = false; },
+      toast: toast
+    });
+    document.getElementById("tuneBtn").addEventListener("click", function () { TUNE.open(); });
+    document.getElementById("tuneMenuBtn").addEventListener("click", function () { TUNE.open(); });
+  }
   document.getElementById("paintBtn").addEventListener("click", function () { setPaint(cur.paintIdx + 1); });
   document.getElementById("camBtn").addEventListener("click", toggleCam);
   document.getElementById("muteBtn").addEventListener("click", toggleMute);
@@ -1798,16 +1887,23 @@
     cur.group.rotation.order = "YXZ";
     cur.group.rotation.y = S.h;
     cur.group.rotation.x = inMenu ? 0 : Math.atan(S.slopeS);
-    if (inMenu) { plate.position.set(S.x, S.y - 0.2, S.z); cur.bodyG.rotation.set(0, 0, 0); cur.bodyG.position.y = 0; }
-    if (!inMenu) { cur.bodyG.rotation.z = clamp(S.ay * 0.0065, -0.08, 0.08);
-    cur.bodyG.rotation.x = clamp(-S.ax * 0.0042, -0.05, 0.05); }
+    if (inMenu) { plate.position.set(S.x, S.y - 0.2, S.z); cur.bodyG.rotation.set(0, 0, 0); cur.bodyG.position.y = TUNEV.bodyY; }
+    if (!inMenu) {                      // body roll/pitch as a spring + damper: stiffness and damping come from the tune
+      var kk = 160 * TUNEV.stiff, cc = 2 * Math.sqrt(kk) * (0.28 + 0.4 * TUNEV.damp), hh = Math.min(dt, 0.033);
+      var tz = clamp(S.ay * 0.0065 * TUNEV.rollK, -0.1, 0.1), tx = clamp(-S.ax * 0.0042 * TUNEV.rollK, -0.06, 0.06);
+      S.rz = S.rz || 0; S.rzV = S.rzV || 0; S.rx = S.rx || 0; S.rxV = S.rxV || 0;
+      S.rzV += (kk * (tz - S.rz) - cc * S.rzV) * hh; S.rz += S.rzV * hh;
+      S.rxV += (kk * (tx - S.rx) - cc * S.rxV) * hh; S.rx += S.rxV * hh;
+      cur.bodyG.rotation.z = S.rz; cur.bodyG.rotation.x = S.rx;
+    }
     var spdA = Math.min(Math.abs(S.u) / 40, 1), tt = performance.now() * 0.001;
-    if (!inMenu) cur.bodyG.position.y = (Math.sin(tt * 31 + S.z * 0.7) * 0.0035 + Math.sin(tt * 53 + S.x) * 0.0025) * spdA + (S.rpm < 1800 ? Math.sin(tt * 48) * 0.0012 : 0);   // road buzz and idle shake
+    if (!inMenu) cur.bodyG.position.y = TUNEV.bodyY + (Math.sin(tt * 31 + S.z * 0.7) * 0.0035 + Math.sin(tt * 53 + S.x) * 0.0025) * spdA + (S.rpm < 1800 ? Math.sin(tt * 48) * 0.0012 : 0);   // road buzz and idle shake
     if (!inMenu) cur.bodyG.rotation.z += Math.sin(tt * 23 + S.x * 0.4) * 0.0016 * spdA;
     var rot = (S.u / RW) * dt;
     for (var i = 0; i < cur.wheels.length; i++) {
       var w = cur.wheels[i];
       w.pivot.rotation.y = w.front ? S.delta : 0;
+      w.pivot.rotation.z = w.side * -(w.front ? TUNEV.camF : TUNEV.camR) * 0.01745;   // camber: top of the wheel leans in
       var extra = (!w.front && S.wheelspin > 0.2) ? 22 * dt : 0;
       w.spin.rotation.x += (!w.front && S.hand > 0.5) ? 0 : rot + extra;
     }
@@ -1861,7 +1957,7 @@
   }
   showCar(0);
   requestAnimationFrame(frame);
-  window.__game = { pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
+  window.__game = { applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
 })();
 </script>
 
