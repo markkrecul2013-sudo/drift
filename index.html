@@ -50,6 +50,10 @@
   #nosBar { width: 160px; height: 7px; margin: 5px auto 0; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
   #nosFill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #3b7bff, #8fd0ff); transition: width 0.1s; }
   #nosFill.on { background: linear-gradient(90deg, #8fd0ff, #ffffff); box-shadow: 0 0 10px #6ab4ff; }
+  .maprow { display: flex; gap: 8px; margin-bottom: 8px; }
+  .mapbtn { flex: 1; text-align: left; font: inherit; color: var(--fg); background: rgba(14, 17, 30, 0.7); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .mapbtn b { display: block; font-size: 15px; letter-spacing: 0.03em; } .mapbtn small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.3; }
+  .mapbtn.on { border-color: var(--accent); background: rgba(255, 178, 61, 0.14); } .mapbtn:hover { border-color: var(--accent); }
   #vig { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(0,0,0,0.6) 100%); }
   #tools { position: absolute; top: 112px; right: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
   .tool { font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); background: var(--glass); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
@@ -165,9 +169,11 @@
   </div>
   <div id="start">
     <div class="mainpanel">
-      <div class="eyebrow">Night downhill</div>
+      <div class="eyebrow" id="mapEyebrow">Night downhill</div>
       <h1>Touge Drift</h1>
-      <p class="tagline">2.3 km of mountain road and six hairpins. Hold the angle, bank the points.</p>
+      <p class="tagline" id="mapTag">2.3 km of mountain road and six hairpins. Hold the angle, bank the points.</p>
+      <div class="label">Map</div>
+      <div class="maprow" id="mapRow"></div>
       <div class="label">Selected car</div>
       <div class="carname" id="carName">Loading…</div>
       <div class="carsub" id="carSub"></div>
@@ -408,7 +414,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   if (MAPID === "jump") {
     // jump(s0, ramp, rise, top, land, drop): ramp up `rise` m over `ramp` m, flat table `top` m, then a landing hill that drops `drop` m over `land` m
     JUMPS = [
-      { name: "Kicker", s0: 110, ramp: 10, rise: 1.2, top: 2, land: 14, drop: 1.5 },
+      { name: "Kicker", s0: 110, ramp: 10, rise: 1.0, top: 2, land: 14, drop: 1.5 },
       { name: "Table top", s0: 215, ramp: 14, rise: 2.2, top: 12, land: 20, drop: 2.6 },
       { name: "Big air", s0: 830, ramp: 18, rise: 3.4, top: 18, land: 32, drop: 4.6 },
       { name: "Step down", s0: 925, ramp: 12, rise: 1.8, top: 6, land: 22, drop: 4.2 },
@@ -417,7 +423,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       { name: "MEGA JUMP", s0: 2090, ramp: 28, rise: 4.6, top: 12, land: 50, drop: 7.0 }
     ];
     WHOOPS = [{ s0: 690, n: 5, lam: 16, A: 0.55 }, { s0: 1470, n: 3, lam: 15, A: 0.5 }];
-    BOOSTPADS = [[60, 85], [175, 200], [775, 800], [880, 900], [1290, 1315], [2030, 2062]];
+    BOOSTPADS = [[75, 122, 0.8], [185, 227, 0.8], [785, 846, 1.9], [885, 937, 1.5], [1295, 1354, 1.6], [2040, 2116, 1.9]];   // [from s, to s, strength]
   }
   function jumpOffs(sA) {
     var o = 0, k;
@@ -442,7 +448,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   if (MAPID === "jump") {
     for (var gi = 0; gi < N; gi++) GR[gi] = gi === 0 ? (Y[0] - Y[1]) / SP : (Y[gi - 1] - Y[gi]) / SP;
-    BOOSTPADS.forEach(function (bp) { for (var bi0 = Math.round(bp[0] / SP); bi0 <= Math.round(bp[1] / SP) && bi0 < N; bi0++) BOOST[bi0] = 1; });
+    BOOSTPADS.forEach(function (bp) { for (var bi0 = Math.round(bp[0] / SP); bi0 <= Math.round(bp[1] / SP) && bi0 < N; bi0++) BOOST[bi0] = Math.round(bp[2] * 10); });
   }
   // drift zones: the tight hairpins, where drifting scores double
   var ZONE = new Uint8Array(N), zoneRaw = new Uint8Array(N);
@@ -546,6 +552,23 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   var m4 = new THREE.Matrix4(), q0 = new THREE.Quaternion(), s1 = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), pc = 0;
   for (var pi = 0; pi < N; pi += 5) [-1, 1].forEach(function (s) { pv.set(ex(pi, s * (HW + 0.65)), 0.4 + Y[pi], ez(pi, s * (HW + 0.65))); m4.compose(pv, q0, s1); posts.setMatrixAt(pc++, m4); });
   scene.add(posts);
+  if (MAPID === "jump") {
+    // boost pads: glowing blue chevrons across the middle of the road
+    var padMat = new THREE.MeshBasicMaterial({ color: 0x2a8cff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    strip(-HW * 0.62, HW * 0.62, 0.05, 0.05, padMat, function (i) { return BOOST[i] > 0 && i % 8 < 4; });
+    strip(-HW * 0.62, HW * 0.62, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: 0x0a2a66, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), function (i) { return BOOST[i] > 0 && i % 8 >= 4; });
+    // jumps: hazard stripe at the lip, green landing stripes and a glowing arch over the start of every ramp
+    var hazA = paint(0xffd21f, 0.6), hazB = paint(0x16161a, 0.6), landMat = paint(0x6dff8a, 0.5);
+    JUMPS.forEach(function (J, jn) {
+      var ai = Math.round(J.s0 / SP), bi = Math.round((J.s0 + J.ramp) / SP), ci = Math.round((J.s0 + J.ramp + J.top) / SP), di = Math.round((J.s0 + J.ramp + J.top + J.land) / SP);
+      strip(-HW + 0.8, HW - 0.8, 0.06, 0.06, hazA, function (i) { return i >= bi - 3 && i < bi && i % 2 === 0; });
+      strip(-HW + 0.8, HW - 0.8, 0.06, 0.06, hazB, function (i) { return i >= bi - 3 && i < bi && i % 2 === 1; });
+      strip(-HW + 1.2, HW - 1.2, 0.06, 0.06, landMat, function (i) { return i >= ci + Math.round(J.land * 0.3 / SP) && i <= di && i % 9 < 3; });
+      var big = J.name === "MEGA JUMP", col = big ? 0xff3bd4 : (jn % 2 ? 0x3bf0ff : 0xffe23b), amat = new THREE.MeshBasicMaterial({ color: col }), aw = HW + 1.2, ah = big ? 9.5 : 7.2;
+      [-1, 1].forEach(function (sd) { var pm = new THREE.Mesh(new THREE.BoxGeometry(0.4, ah, 0.4), amat); pm.position.set(ex(ai, sd * aw), Y[ai] + ah / 2, ez(ai, sd * aw)); scene.add(pm); });
+      var beam = new THREE.Mesh(new THREE.BoxGeometry(2 * aw, 0.55, 0.45), amat); beam.position.set(PX[ai], Y[ai] + ah, PZ[ai]); beam.rotation.y = Math.atan2(-TX[ai], -TZ[ai]); scene.add(beam);
+    });
+  }
 
   // pine trees, two stacked cones per tree
   var treeMax = coarse ? 380 : 700;
@@ -1525,7 +1548,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var b2 = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 2.0), gm); b2.position.set(0, 1.1, -0.2); g.add(b2);
     g.visible = false; scene.add(g); ghost.mesh = g;
     try {
-      var raw = localStorage.getItem("touge-ghost");
+      var raw = localStorage.getItem("touge-ghost" + MAPSUF);
       if (raw) { var arr = JSON.parse(raw); if (arr && arr.length > 40) ghost.data = arr; }
     } catch (e) {}
   })();
@@ -1533,7 +1556,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     try {
       var out = [];
       for (var i = 0; i < ghost.data.length; i += 4) out.push(Math.round(ghost.data[i] * 10) / 10, Math.round(ghost.data[i + 1] * 10) / 10, Math.round(ghost.data[i + 2] * 100) / 100, ghost.data[i + 3]);
-      localStorage.setItem("touge-ghost", JSON.stringify(out));
+      localStorage.setItem("touge-ghost" + MAPSUF, JSON.stringify(out));
     } catch (e) {}
   }
   function ghostRecord(dt) {
@@ -1600,7 +1623,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function applyCar(entry) { if (window.TUNE && entry && entry.id) applyTune(TUNE.final(entry.id)); else applyPhys(entry ? entry.phys : null); }
   var S = { driftLatch: false, y: 0, slope: 0, slopeS: 0, x: 0, z: 0, h: 0, u: 0, v: 0, r: 0, vx: 0, vz: 0, steer: 0, delta: 0, thr: 0, brk: 0, hand: 0, gear: 0, shiftT: 0, rpm: 1000, ax: 0, ay: 0, wheelspin: 0, slipF: 0, idx: 0, brakeOn: false, spin: 0 };
   var G = { cpHit: [false, false, false], topSpeed: 0, runStartTotal: 0, holding: false, inZone: false, running: false, total: 0, best: 0, chain: 0, driftT: 0, mult: 1, grace: 0, lapT: 0, bestLap: 0, passedHalf: false, lastIdx: 0, toastT: 0, squeal: 0, hit: 0 };
-  try { G.best = parseInt(localStorage.getItem("touge-best") || "0", 10) || 0; G.bestLap = parseFloat(localStorage.getItem("touge-bestlap") || "0") || 0; } catch (e) {}
+  try { G.best = parseInt(localStorage.getItem("touge-best" + MAPSUF) || "0", 10) || 0; G.bestLap = parseFloat(localStorage.getItem("touge-bestlap" + MAPSUF) || "0") || 0; } catch (e) {}
   var keys = {}, touch = { gas: 0, brake: 0, left: 0, right: 0, hand: 0 }, inp = { gas: 0, brake: 0, left: 0, right: 0, hand: 0 };
 
   function nearestGlobal(x, z) {
@@ -1615,13 +1638,32 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   function placeAt(i) {
     S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]);
-    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = Y[i]; S.slope = 0; S.slopeS = 0;
+    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
     G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false];
     skidMarks[0].last = skidMarks[1].last = null;
   }
   placeAt(40);
 
+  /* ground height under a point of the road (used by the jumps) */
+  function groundAt(x, z, wi) {
+    var proj = (x - PX[wi]) * TX[wi] + (z - PZ[wi]) * TZ[wi], yy = Y[wi];
+    if (proj >= 0 && wi < N - 1) yy = lerp(Y[wi], Y[wi + 1], Math.min(proj / SP, 1));
+    else if (proj < 0 && wi > 0) yy = lerp(Y[wi], Y[wi - 1], Math.min(-proj / SP, 1));
+    return yy;
+  }
   function physics(dt) {
+    if (S.air) {                         // in the air: no tyre grip, gravity acts in wallsAndScore(). You can swing the car a little with the steering.
+      S.thr += ((inp.gas ? (inp.gasA === undefined ? 1 : inp.gasA) : 0) - S.thr) * Math.min(1, dt * 8);
+      S.steer += clamp(inp.left - inp.right - S.steer, -6 * dt, 6 * dt);
+      S.r += S.steer * 0.9 * dt; S.r *= 1 - 0.25 * dt;
+      S.rpm += ((inp.gas ? REVLIM * 0.8 : 1500) - S.rpm) * Math.min(1, dt * 5);
+      S.h += S.r * dt;
+      var ahs = Math.sin(S.h), ahc = Math.cos(S.h);
+      S.u = S.vx * ahs + S.vz * ahc; S.v = S.vx * ahc - S.vz * ahs;
+      S.x += S.vx * dt; S.z += S.vz * dt;
+      S.ax *= 0.9; S.ay *= 0.9; S.wheelspin = 0; S.driftOn = false; S.dg = Math.max(0, (S.dg || 0) - dt * 2);
+      return;
+    }
     var u = S.u, v = S.v;
     /* inputs */
     S.thr += ((inp.gas ? (inp.gasA === undefined ? 1 : inp.gasA) : 0) - S.thr) * Math.min(1, dt * 8);
@@ -1824,8 +1866,35 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var proj = (S.x - PX[wi]) * TX[wi] + (S.z - PZ[wi]) * TZ[wi], yy = Y[wi];
     if (proj >= 0 && wi < N - 1) yy = lerp(Y[wi], Y[wi + 1], Math.min(proj / SP, 1));
     else if (proj < 0 && wi > 0) yy = lerp(Y[wi], Y[wi - 1], Math.min(-proj / SP, 1));
-    S.y = yy;
-    S.slopeS += (S.slope - S.slopeS) * 0.15;
+    S.gY = yy;
+    var tdt = Math.max(dt, 0.001), spH = Math.hypot(S.vx, S.vz);
+    if (!S.air) {
+      // vertical acceleration the road would need to give the car to stay on it. If it is more negative than -g (a crest or a lip) the car takes off.
+      var dd = Math.max(spH * tdt, 0.7), ux = spH > 0.1 ? S.vx / spH : 0, uz = spH > 0.1 ? S.vz / spH : 0;
+      var yF = groundAt(S.x + ux * dd, S.z + uz * dd, wi), yBk = groundAt(S.x - ux * dd, S.z - uz * dd, wi);
+      var accG = (yF - 2 * yy + yBk) / (dd * dd) * spH * spH, vGround = (yy - yBk) / dd * spH;          // the climb rate on the way up the ramp is the launch speed
+      if (spH > 7 && accG < -G0 * 0.9 && !G.holding) {
+        S.air = true; S.vy = clamp(vGround, -40, 40); S.airT = 0; S.ax0 = S.x; S.az0 = S.z; S.y = yy;
+      } else { S.y = yy; S.gv = vGround; }
+      if (BOOST[wi] && S.u > 0 && S.u < 46) { S.u += 9 * (BOOST[wi] / 10) * dt; if (!S.onPad) { S.onPad = true; toast("BOOST", "good"); } } else if (!BOOST[wi]) S.onPad = false;
+    } else {
+      S.vy -= G0 * tdt; S.y += S.vy * tdt; S.airT += tdt;
+      S.slope = clamp(-S.vy / Math.max(spH, 3), -1.2, 1.2);       // nose follows the flight path
+      if (S.y <= yy) {                                              // landing
+        var ddL = Math.max(spH * tdt, 0.7), nyy2 = groundAt(S.x + (spH > 0.1 ? S.vx / spH : 0) * ddL, S.z + (spH > 0.1 ? S.vz / spH : 0) * ddL, wi), gvL = clamp((nyy2 - yy) / ddL * spH, -40, 40), impact = Math.max(0, gvL - S.vy);
+        S.air = false; S.y = yy; S.gv = gvL;
+        var loss = clamp(impact * 0.01, 0, 0.3);
+        S.vx *= 1 - loss; S.vz *= 1 - loss; S.u *= 1 - loss; S.v *= 1 - loss;
+        if (impact > 3) { G.hit = Math.min(1, impact / 16); bump(G.hit); }
+        var dist = Math.hypot(S.x - S.ax0, S.z - S.az0);
+        if (S.airT > 0.45 && dist > 8) {
+          var pts = Math.round(S.airT * 120 + dist * 4), sideways = Math.abs(angDiff(S.h, Math.atan2(S.vx, S.vz))) > 0.5;
+          G.total += pts; if (G.total > G.best) { G.best = G.total; saveBest(); }
+          toast("AIR " + S.airT.toFixed(1) + " s · " + Math.round(dist) + " m   +" + pts + (sideways ? "  (sideways landing)" : impact < 6 ? "  smooth!" : ""), "good");
+        }
+      }
+    }
+    S.slopeS += (S.slope - S.slopeS) * (S.air ? 0.08 : 0.15);
     for (var cpi = 0; cpi < CPS.length; cpi++) if (!G.cpHit[cpi] && wi >= CPS[cpi] && wi < CPS[cpi] + 60) { G.cpHit[cpi] = true; checkpoint(cpi); }
     if (wi >= N - 12 && !G.holding) {
       G.holding = true;
@@ -2011,7 +2080,9 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   document.getElementById("again").addEventListener("click", restartRun);
   /* ================= garage menu ================= */
-  var menuIdx = 0, menuReady = false, menuAng = 0.7, menuView = false;
+  var menuIdx = 0;
+  try { var sc0 = localStorage.getItem("touge-car"); for (var ci0 = 0; ci0 < GARAGE.length; ci0++) if (GARAGE[ci0].id === sc0) menuIdx = ci0; } catch (e) {}
+  var menuReady = false, menuAng = 0.7, menuView = false;
   var elCarName = document.getElementById("carName"), elCarSub = document.getElementById("carSub"), elGo = document.getElementById("go"), elChips = document.getElementById("chips"), elSwatches = document.getElementById("swatches");
   var chipEls = GARAGE.map(function (d, i) {
     var b = document.createElement("button");
@@ -2045,6 +2116,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function showCar(i) {
     menuIdx = (i + GARAGE.length) % GARAGE.length;
     var d = GARAGE[menuIdx], mine = menuIdx;
+    try { localStorage.setItem("touge-car", d.id); } catch (e) {}
     menuReady = false;
     if (cur) cur.group.visible = false;
     updateMenu(d, LOADED[d.id] || null);
@@ -2127,6 +2199,16 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   elAsSl.addEventListener("input", function () { setAssist(elAsSl.value / 100, false); });
   setAssist(DRIFT.DriftAssistStrength, false);
+  (function () {                           // map chooser in the menu
+    document.getElementById("mapEyebrow").textContent = MAPS[MAPID].eyebrow; document.getElementById("mapTag").textContent = MAPS[MAPID].tag;
+    var row = document.getElementById("mapRow");
+    Object.keys(MAPS).forEach(function (id) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "mapbtn" + (id === MAPID ? " on" : "");
+      b.innerHTML = "<b></b><small></small>"; b.firstChild.textContent = MAPS[id].name; b.lastChild.textContent = MAPS[id].info;
+      b.addEventListener("click", function () { if (id === MAPID) return; try { localStorage.setItem("touge-map", id); } catch (e) {} location.reload(); });
+      row.appendChild(b);
+    });
+  })();
   var tunePaused = false;
   if (window.TUNE) {
     TUNE.attach({
@@ -2152,7 +2234,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   function fmtNum(n) { return Math.round(n).toLocaleString("en-US"); }
   function fmtTime(t) { var m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); }
   function toast(text, cls) { elToast.textContent = text; elToast.className = "on " + cls; G.toastT = 2.2; }
-  function saveBest() { try { localStorage.setItem("touge-best", String(G.best)); localStorage.setItem("touge-bestlap", String(G.bestLap)); } catch (e) {} }
+  function saveBest() { try { localStorage.setItem("touge-best" + MAPSUF, String(G.best)); localStorage.setItem("touge-bestlap" + MAPSUF, String(G.bestLap)); } catch (e) {} }
   function hud() {
     elScore.textContent = fmtNum(G.total);
     elBest.textContent = "Best " + fmtNum(G.best);
@@ -2200,14 +2282,14 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     if (speed > 6) target = S.h + angDiff(S.h, Math.atan2(S.vx, S.vz)) * 0.5;
     if (!camInit) { camAng = S.h; camInit = true; camera.position.set(S.x - Math.sin(S.h) * 9, S.y + 3, S.z - Math.cos(S.h) * 9); }
     camAng += angDiff(camAng, target) * Math.min(1, dt * (S.driftOn ? 2.2 : 3.2));
-    var dist = (camMode === 2 ? 9.5 : 7.0) + speed * 0.03, hgt = (camMode === 2 ? 6.2 : 3.3) + speed * 0.012;
+    var dist = (camMode === 2 ? 9.5 : 7.0) + speed * 0.03 + (S.air ? 2.5 : 0), hgt = (camMode === 2 ? 6.2 : 3.3) + speed * 0.012;
     var tx = S.x - Math.sin(camAng) * dist, tz = S.z - Math.cos(camAng) * dist;
     camera.position.x += (tx - camera.position.x) * Math.min(1, dt * 7);
     camera.position.z += (tz - camera.position.z) * Math.min(1, dt * 7);
-    camera.position.y += (S.y + hgt - camera.position.y) * Math.min(1, dt * 4);
+    camera.position.y += ((S.air ? S.gY + (S.y - S.gY) * 0.55 : S.y) + hgt - camera.position.y) * Math.min(1, dt * (S.air ? 2.5 : 4));   // in the air the camera rises only part of the way so you see the jump
     shake = G.hit * 0.25; G.hit *= Math.pow(0.02, dt);
     camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
-    camera.lookAt(S.x + Math.sin(camAng) * 7, S.y + 0.9 - S.slope * 7, S.z + Math.cos(camAng) * 7);
+    camera.lookAt(S.x + Math.sin(camAng) * 7, S.air ? S.y + 0.2 : S.y + 0.9 - S.slope * 7, S.z + Math.cos(camAng) * 7);
     var fov = 64 + Math.min(speed, 65) * 0.3 + (NOS.on ? 8 : 0);
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   }
@@ -2240,7 +2322,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       w.spin.rotation.x += (!w.front && S.hand > 0.5) ? 0 : rot + extra;
     }
     cur.tailMat.emissiveIntensity = (S.brakeOn || S.hand > 0.5) ? 3.2 : 0.7;
-    contact.position.set(S.x, S.y + 0.05, S.z); contact.rotation.z = -S.h;
+    contact.position.set(S.x, (S.air ? S.gY : S.y) + 0.05, S.z); contact.rotation.z = -S.h; contact.material.opacity = S.air ? Math.max(0.15, 0.8 - (S.y - S.gY) * 0.12) : 0.8;
     headlight.position.set(S.x + Math.sin(S.h) * 1.9, S.y + 0.9, S.z + Math.cos(S.h) * 1.9);
     headTarget.position.set(S.x + Math.sin(S.h) * 34, S.y - 34 * Math.tan(Math.atan(S.slope)) * 0.5, S.z + Math.cos(S.h) * 34);
     moon.position.set(S.x + 70, S.y + 130, S.z - 50); moon.target.position.set(S.x, S.y, S.z);
@@ -2289,7 +2371,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   showCar(0);
   requestAnimationFrame(frame);
-  window.__game = { cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
+  window.__game = { updateCamera: updateCamera, syncCar: syncCar, BOOST: BOOST, JUMPS: JUMPS, SP: SP, cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
 })();
 </script>
 
