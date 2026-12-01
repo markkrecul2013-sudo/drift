@@ -1955,13 +1955,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var hs = Math.sin(S.h), hc = Math.cos(S.h);
     S.vx = S.u * hs + S.v * hc; S.vz = S.u * hc - S.v * hs;
     S.x += S.vx * dt; S.z += S.vz * dt;
-    /* drift line assist (drifting only): the car is gently turned so that its PATH follows the road ahead.
-       You choose the angle with the steering, the assist takes care of the line. Normal driving is untouched. */
-    if (S.driftOn && u > 8 && !G.holding && asst > 0) {
-      var ti = Math.min(N - 1, S.idx + Math.round(12 + u * 0.8)), pathDir = Math.atan2(S.vx, S.vz);
-      var verr = angDiff(pathDir, Math.atan2(PX[ti] - S.x, PZ[ti] - S.z));
-      S.r += clamp(verr, -0.4, 0.4) * 1.1 * asst * Math.min(1, Math.abs(S.steer) * 2.5) * (1 - 0.4 * Math.min(1, Math.abs(S.steer))) * dt;
-    }
+    // (no automatic turning toward the road: the car only turns when you steer)
     S.h += S.r * dt;
   }
 
