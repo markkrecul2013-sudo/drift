@@ -281,6 +281,7 @@ var DRIFT = {
   HandbrakeGripMultiplier: 1.0,// 1 = rear wheels fully locked by the handbrake, lower = weaker handbrake
   YawDamping: 1.3,             // damps the car's rotation so it does not spin too fast (0 = none, 2 = heavy)
   DriftDragReduction: 0.3,     // 0..1 less drag while sliding so long drifts keep their speed
+  DriftTurnRate: 0.9,          // rad/s: how much your steering bends the path during a slide (0 = off). Higher = easier to take corners sideways
   ClutchKickPower: 1.6,        // press X: a burst of extra rear wheel spin (0 = off)
   LimitedSlipDiff: 0.6,        // 0 = open diff, 1 = locked: steadier power slides
   DrivetrainType: "auto",      // "auto" = the car's own, or force "RWD", "AWD" or "FWD"
@@ -2234,6 +2235,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
     S.vx = S.u * hs + S.v * hc; S.vz = S.u * hc - S.v * hs;
     S.x += S.vx * dt; S.z += S.vz * dt;
     // (no automatic turning toward the road: the car only turns when you steer)
+    if (S.driftOn && !S.air) { var spD = Math.hypot(S.u, S.v); if (spD > 6) S.h += DRIFT.DriftTurnRate * S.steer * clamp(22 / spD, 0.4, 1.2) * Math.min(1, (spD - 6) / 6) * dt; }   // steering bends the slide: you choose the line while the angle holds
     S.h += S.r * dt;
   }
 
