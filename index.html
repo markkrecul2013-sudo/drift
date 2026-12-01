@@ -22,6 +22,15 @@
   .hud { position: absolute; pointer-events: none; font-variant-numeric: tabular-nums; }
   .label { font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
   #scoreBox { top: 14px; left: 16px; }
+  #scoreBox .label, #score, #best, #chain { display: none; }
+  #sd { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; font-family: Rajdhani, system-ui, sans-serif; font-style: italic; font-weight: 700; z-index: 4; }
+  #sdScore { font-size: clamp(44px, 9vw, 78px); line-height: 1; letter-spacing: 0.02em; color: #ffc93c; -webkit-text-stroke: 2px #6a3b00; paint-order: stroke fill; text-shadow: 0 3px 0 #7a4300, 0 6px 14px rgba(0,0,0,0.45); font-variant-numeric: tabular-nums; }
+  #sdScore.hot { color: #ff9a1f; }
+  #sdAng { margin-top: 2px; font-size: clamp(15px, 3vw, 22px); letter-spacing: 0.08em; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.7); text-transform: uppercase; }
+  #sdProx { margin-top: 2px; min-height: 22px; font-size: clamp(14px, 2.6vw, 20px); letter-spacing: 0.06em; color: #ffb02e; text-shadow: 0 2px 4px rgba(0,0,0,0.8); text-transform: uppercase; opacity: 0; transition: opacity 0.15s; }
+  #sdProx.on { opacity: 1; }
+  #sdMult { position: absolute; left: 100%; top: 6px; margin-left: 12px; font-size: clamp(18px, 3.4vw, 26px); color: #fff; background: rgba(20,14,6,0.7); border: 2px solid #ffb02e; border-radius: 10px; padding: 0 10px; opacity: 0; transition: opacity 0.15s; white-space: nowrap; }
+  #sdMult.on { opacity: 1; }
   #score { font-size: clamp(38px, 8vw, 64px); font-weight: 700; line-height: 1; color: var(--fg); }
   #best { margin-top: 2px; font-size: 15px; color: var(--muted); font-weight: 600; }
   #chain { margin-top: 10px; display: flex; align-items: baseline; gap: 10px; opacity: 0; transition: opacity 0.18s; }
@@ -123,6 +132,7 @@
 
 <div id="stage">
   <div id="vig"></div><div id="streak"></div>
+  <div id="sd"><div id="sdScore">0</div><div id="sdMult">x1</div><div id="sdAng"></div><div id="sdProx"></div></div>
   <div class="hud" id="scoreBox">
     <div class="label">Points</div>
     <div id="score">0</div>
@@ -2270,6 +2280,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
         }
       } else { lastFreeX = S.x; lastFreeZ = S.z; }
     }
+    if (!FREE) proximityStep(dt, d, lim);
     if (S.off && d < HW - 1.5) { S.off = false; toast("Back on the road", "good"); }
     if (d > lim - 2.4 && d <= lim && !S.air && !S.off && d > 0.01) {      // soft zone next to the barrier: the car is eased away from it, so a slide skims along the wall instead of crashing
       var sx = dx / d, sz = dz / d, svn = S.vx * sx + S.vz * sz;
@@ -2781,6 +2792,12 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
     elHeatBar.style.display = rPow ? "block" : "none"; elHeatFill.style.width = (RDM.heat / RDM.maxHeat * 100) + "%"; elHeatFill.className = RDM.heat / RDM.maxHeat > 0.9 ? "red" : RDM.heat / RDM.maxHeat > 0.7 ? "yellow" : "green";
     elHeatWarn.textContent = rPow && RDM.heat >= RDM.maxHeat ? "OVERHEATED: cool down" : rPow && RDM.heat / RDM.maxHeat > 0.9 ? "ENGINE OVERHEATING" : "";
     elDelayBar.style.display = rDel && RDM.isDrifting && !RDM.canDrift ? "block" : "none"; elDelayFill.style.width = (RDM.fill * 100) + "%";
+    var sdT = G.total + Math.round(RDM.score * RDM.factor); SD.shown += (sdT - SD.shown) * Math.min(1, 0.18 + Math.abs(sdT - SD.shown) * 0.0005); if (Math.abs(sdT - SD.shown) < 1) SD.shown = sdT;
+    elSdScore.textContent = fmtNum(Math.round(SD.shown)); elSdScore.className = RDM.isDrifting ? "hot" : "";
+    var sdA = S.driftOn || RDM.isDrifting ? Math.round(Math.abs(Math.atan2(S.v, Math.max(Math.abs(S.u), 0.5))) * 57.3) : 0;
+    elSdAng.textContent = RDM.isDrifting || sdA > 8 ? "Drift " + sdA + "\u00b0" : "";
+    elSdProx.textContent = SD.prox > 0 ? "Proximity " + Math.round(SD.prox) + " in " + SD.proxAng + "\u00b0" : ""; elSdProx.className = SD.prox > 0 ? "on" : "";
+    elSdMult.textContent = "x" + RDM.factor.toFixed(1).replace(".0", ""); elSdMult.className = RDM.menuOn && RDM.factor > 1 ? "on" : "";
     elChainPts.textContent = fmtNum(G.chain);
     elChainMult.textContent = "×" + G.mult.toFixed(1).replace(".0", "");
     elLap.textContent = fmtTime(G.lapT);
@@ -2795,6 +2812,15 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
     elStreak.style.opacity = String(clamp((Math.abs(S.u) - 32) / 40, 0, 1) * 0.32);   // speed streaks only when really fast
   }
 
+  var SD = { shown: 0, prox: 0, proxAng: 0, proxT: 0 };
+  var elSdScore = document.getElementById("sdScore"), elSdAng = document.getElementById("sdAng"), elSdProx = document.getElementById("sdProx"), elSdMult = document.getElementById("sdMult");
+  /* proximity bonus (like Simple Drift): sliding close to the barrier at speed earns extra points */
+  function proximityStep(dt, d, lim) {
+    var spD = Math.hypot(S.u, S.v), gap = lim - d, ang = Math.round(Math.abs(Math.atan2(S.v, Math.max(Math.abs(S.u), 0.5))) * 57.3);
+    if (!FREE && S.driftOn && spD > 11 && ang > 15 && gap > 0.15 && gap < 3.2 && !S.air && !S.off) {
+      var pts = (1 - gap / 3.2) * 260 * (spD / 25) * dt; SD.prox += pts; RDM.score += pts / Math.max(1, RDM.factor); SD.proxAng = ang; SD.proxT = 0.9;
+    } else if (SD.proxT > 0) { SD.proxT -= dt; if (SD.proxT <= 0) SD.prox = 0; }
+  }
   /* ================= camera and car sync ================= */
   var camAng = 0, camInit = false, shake = 0;
   function updateCamera(dt) {
@@ -2825,7 +2851,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist2")); if (isFinite(
     if (speed > 6) target = S.h + angDiff(S.h, Math.atan2(S.vx, S.vz)) * 0.5;
     if (!camInit) { camAng = S.h; camInit = true; camera.position.set(S.x - Math.sin(S.h) * 9, S.y + 3, S.z - Math.cos(S.h) * 9); }
     camAng += angDiff(camAng, target) * Math.min(1, dt * (S.driftOn ? 2.2 : 3.2));
-    var dist = (camMode === 2 ? 9.5 : 7.0) + speed * 0.03 + (S.air ? 2.5 : 0), hgt = (camMode === 2 ? 6.2 : 3.3) + speed * 0.012;
+    var dist = (camMode === 2 ? 9.5 : 5.6) + speed * 0.025 + (S.air ? 2.5 : 0), hgt = (camMode === 2 ? 6.2 : 2.8) + speed * 0.01;
     var tx = S.x - Math.sin(camAng) * dist, tz = S.z - Math.cos(camAng) * dist;
     camera.position.x += (tx - camera.position.x) * Math.min(1, dt * 7);
     camera.position.z += (tz - camera.position.z) * Math.min(1, dt * 7);
