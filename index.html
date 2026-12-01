@@ -286,6 +286,7 @@ var DRIFT = {
   /* ---- weight transfer ---- */
   WeightTransferAmount: 1.0,   // 0 = no weight transfer, 1 = realistic, 2 = exaggerated (brake = front grip, gas = rear grip)
   CenterOfMassHeight: 0,       // metres; 0 = use the car's own value. Lower = more stable
+  LoadSensitivity: 0.92,       // tyre grip grows slower than the load on it (1 = linear, 0.9 = realistic): weight transfer helps less than it hurts
   RollStiffFront: 0.55,        // share of the roll stiffness at the front axle (0.5 = balanced, higher = more understeer)
   LateralTransferLoss: 0.10,   // grip lost to the weight moving to the outside wheels in hard corners
   /* ---- drift control ---- */
@@ -1377,6 +1378,9 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       new THREE.GLTFLoader().parse(u8.buffer, "", function (gltf) {
         gltf.scene.traverse(function (o) { if (o.isMesh) { o.castShadow = false; if (o.material) o.material.envMapIntensity = 0.6; } });
         var bx = new THREE.Box3().setFromObject(gltf.scene); DRV.min = bx.min.clone(); DRV.tpl = gltf.scene;
+        var hx = 0, hz = 0, hn = 0, topY = bx.max.y, v3 = new THREE.Vector3(); gltf.scene.updateMatrixWorld(true);
+        gltf.scene.traverse(function (o) { if (!o.isMesh || !o.geometry.attributes.position) return; var ps = o.geometry.attributes.position; for (var q = 0; q < ps.count; q += 3) { v3.fromBufferAttribute(ps, q).applyMatrix4(o.matrixWorld); if (v3.y > topY - 0.2) { hx += v3.x; hz += v3.z; hn++; } } });
+        DRV.head = new THREE.Vector3(hn ? hx / hn : 0, topY - 0.12, hn ? hz / hn : 0);                // the driver's eyes: for the cockpit camera
         Object.keys(LOADED).forEach(function (k) { attachDriver(LOADED[k]); });
       }, function (e) { if (window.console) console.error("driver parse failed", e); });
     }).catch(function (e) { if (window.console) console.error("driver load failed", e); });
@@ -1844,7 +1848,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     m.frustumCulled = false; scene.add(m);
     return { pos: pos, g: g, q: 0, max: maxQ, last: null };
   }
-  var skidMarks = [makeSkid(1800), makeSkid(1800)];
+  var skidMarks = [makeSkid(1800), makeSkid(1800), makeSkid(1000), makeSkid(1000)];
   function skidAdd(sk, x, z, lx, lz, on) {
     if (!on) { sk.last = null; return; }
     var sy = S.y, hw = 0.14, ax = x + lx * hw, az = z + lz * hw, bx = x - lx * hw, bz = z - lz * hw;
@@ -2038,7 +2042,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     if (FREE) { S.x = MODELMAP.start.x; S.z = MODELMAP.start.z; S.h = MODELMAP.start.h; i = 0; lastFreeX = S.x; lastFreeZ = S.z; } else { S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]); }
     S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.tF = S.tR = 70; S.tB = 60; S.idx = i; S.y = FREE ? gridH(S.x, S.z) : Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
     G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false]; rdmReset();
-    skidMarks[0].last = skidMarks[1].last = null;
+    skidMarks[0].last = skidMarks[1].last = skidMarks[2].last = skidMarks[3].last = null;
   }
   placeAt(40);
 
@@ -2183,6 +2187,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     var HCGX = (DR.CenterOfMassHeight > 0 ? DR.CenterOfMassHeight : HCG) * DR.WeightTransferAmount;
     var Fzf = Math.max(M * G0 * B / L - S.ax * M * HCGX / L, 0.2 * M * G0 * B / L);
     var Fzr = Math.max(M * G0 * A / L + S.ax * M * HCGX / L, 0.2 * M * G0 * A / L);
+    var Fzf0 = M * G0 * B / L, Fzr0 = M * G0 * A / L;
     var BRK = 1.08 * M * G0 * BRKF * (1 - DR.BrakeFade * brakeLoss(S.tB)), stopLim = M * Math.abs(u) / Math.max(dt, 1e-4) * 0.45;
 
     /* front tyre */
@@ -2196,7 +2201,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     var dfk = 1 + DOWNF * Math.min(u * u, 3600) / 3600 * 0.6;
     if (S.tF === undefined) { S.tF = S.tR = 70; S.tB = 60; }
     var tgF = 1 - DR.TyreHeat * tyreLoss(S.tF), tgR = 1 - DR.TyreHeat * tyreLoss(S.tR);
-    var maxF = MUF * tgF * DR.FrontGrip * COND * latL * WET * SURFDYN * dfk * Fzf * (1 + DR.FrontGripBoost * dgS);
+    var maxF = MUF * tgF * DR.FrontGrip * COND * latL * WET * SURFDYN * dfk * Fzf0 * Math.pow(Fzf / Fzf0, DR.LoadSensitivity) * (1 + DR.FrontGripBoost * dgS);
     var Fxf = -sat(wl / 0.8) * Math.min(brkOut * BRK * BIAS, 0.97 * maxF, stopLim) + Fdrive * DRVF;
     Fxf = clamp(Fxf, -0.97 * maxF, 0.97 * maxF);
     var Fyf = -maxF * Math.sin(CT * Math.atan(BT * af));
@@ -2216,7 +2221,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     rearK += (1 - rearK) * clamp((12 - spTot) / 6, 0, 0.6) * dgS;                                       // slow and sideways: the rear grips more so the car does not spin
     rearK += (DR.NormalRearGrip - rearK) * clamp((aBeta - DR.MaxDriftAngle * 0.01745) / 0.35, 0, 1) * (0.3 + 0.7 * asst);   // past the max angle the rear hooks up again
     rearK += (1 - rearK) * Math.min(1, (S.gOver || 0) * 0.9);                                         // spin guard: rear grips again
-    var maxR = MUR * tgR * DR.RearGrip * COND * latLR * WET * SURFDYN * dfk * Fzr * rearK;
+    var maxR = MUR * tgR * DR.RearGrip * COND * latLR * WET * SURFDYN * dfk * Fzr0 * Math.pow(Fzr / Fzr0, DR.LoadSensitivity) * rearK;
     var Fxr = Fdrive * (1 - DRVF) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
     S.wheelspin = Math.max(0, Math.abs(Fxr) / maxR - 1);
     var Fyr = -maxR * Math.sin(CT * Math.atan(BT * ar));
@@ -2854,6 +2859,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     if (menuView) { camera.clearViewOffset(); camera.updateProjectionMatrix(); menuView = false; camInit = false; }
     var speed = Math.hypot(S.vx, S.vz);
     driverVis(camMode !== 1);
+    if (camMode !== 1 && camera.near < 0.2) { camera.near = 0.3; camera.updateProjectionMatrix(); }
     if (camMode === 1) {
       var hx = Math.sin(S.h), hz = Math.cos(S.h);
       camera.position.set(S.x + hx * 0.15, S.y + 1.2, S.z + hz * 0.15);
@@ -2919,6 +2925,13 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     skidAdd(skidMarks[0], rx0 + lx * 0.88, rz0 + lz * 0.88, lx, lz, on);
     skidAdd(skidMarks[1], rx0 - lx * 0.88, rz0 - lz * 0.88, lx, lz, on);
     var spdD = Math.hypot(S.vx, S.vz);
+    var fxp = S.x + fx * A, fzp = S.z + fz * A, fOn = !S.air && spdD > 10 && ((S.brk > 0.85 && spdD > 16) || S.slipF > 0.24);       // front tyres leave marks when they lock under braking or push wide
+    skidAdd(skidMarks[2], fxp + lx * 0.86, fzp + lz * 0.86, lx, lz, fOn);
+    skidAdd(skidMarks[3], fxp - lx * 0.86, fzp - lz * 0.86, lx, lz, fOn);
+    if (fOn && Math.random() < 0.3) { puff(fxp + lx * 0.86, fzp + lz * 0.86, S.vx, S.vz, 0.35); puff(fxp - lx * 0.86, fzp - lz * 0.86, S.vx, S.vz, 0.35); }
+    if (rainOn && !S.air && spdD > 14 && Math.random() < Math.min(0.5, spdD / 70)) {                                    // water spray behind the wheels in the rain
+      puff(rx0 + lx * 0.9 * (Math.random() < 0.5 ? 1 : -1), rz0 + lz * 0.9 * (Math.random() < 0.5 ? 1 : -1), S.vx * 0.6, S.vz * 0.6, clamp(spdD / 60, 0.2, 0.6));
+    }
     if (DIRT && !S.air && spdD > 8 && Math.random() < Math.min(0.55, spdD / 45)) {      // a dust cloud behind the rear wheels on dirt
       puff(rx0 + lx * 0.9 * (Math.random() < 0.5 ? 1 : -1), rz0 + lz * 0.9 * (Math.random() < 0.5 ? 1 : -1), S.vx, S.vz, clamp(spdD / 35, 0.3, 1.1));
     }
