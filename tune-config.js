@@ -62,8 +62,8 @@ window.TUNE_CFG = {
                price: [0, 1100, 2800, 6200, 12500],  stats: { brakeMul: [1, 1.12, 1.25, 1.4, 1.55] } },
     weight:  { name: 'Weight Reduction',     tip: 'A lighter car accelerates, brakes and turns better.',
                price: [0, 1600, 4000, 8800, 18000],  stats: { massMul: [1, 0.98, 0.96, 0.93, 0.90] } },
-    nitrous: { name: 'Nitrous',              tip: 'Hold N for a temporary boost. Tank recharges when you are off it.',
-               price: [0, 1300, 3200, 7000, 14500],  stats: { nosTank: [0, 3, 5, 8, 12], nosPow: [0, 0.25, 0.35, 0.45, 0.55], nosRecharge: [0, 0.25, 0.3, 0.4, 0.55] } }
+    nitrous: { name: 'Nitrous',              tip: 'Every car has a small boost (hold N or F, or the BOOST button). Upgrades give a bigger tank, more push and faster recharge.',
+               price: [0, 1300, 3200, 7000, 14500],  stats: { nosTank: [2.5, 4, 6, 9, 13], nosPow: [0.3, 0.38, 0.46, 0.55, 0.65], nosRecharge: [0.2, 0.28, 0.35, 0.45, 0.6] } }
   },
   /* tab order in the menu */
   ORDER: ['engine', 'turbo', 'trans', 'exhaust', 'ecu', 'susp', 'tires', 'brakes', 'weight', 'nitrous'],

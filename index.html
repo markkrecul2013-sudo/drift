@@ -47,6 +47,9 @@
   #delta.bad { color: var(--warn); }
   #streak { position: absolute; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen; background: repeating-conic-gradient(from 0deg at 50% 52%, rgba(255,255,255,0) 0deg 2.2deg, rgba(255,255,255,0.10) 2.8deg 3deg, rgba(255,255,255,0) 3.6deg 6deg); -webkit-mask-image: radial-gradient(ellipse at 50% 52%, transparent 38%, #000 90%); mask-image: radial-gradient(ellipse at 50% 52%, transparent 38%, #000 90%); }
   #stage.menu #streak { display: none; }
+  #nosBar { width: 160px; height: 7px; margin: 5px auto 0; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
+  #nosFill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #3b7bff, #8fd0ff); transition: width 0.1s; }
+  #nosFill.on { background: linear-gradient(90deg, #8fd0ff, #ffffff); box-shadow: 0 0 10px #6ab4ff; }
   #vig { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(0,0,0,0.6) 100%); }
   #tools { position: absolute; top: 112px; right: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
   .tool { font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); background: var(--glass); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
@@ -138,6 +141,7 @@
   <div class="hud" id="speedBox">
     <div id="speedRow"><div id="speed">0</div><div id="gear">N</div></div>
     <div id="rpmBar"><i id="rpmFill"></i></div>
+    <div id="nosBar"><i id="nosFill"></i></div>
     <div class="label">km/h</div>
   </div>
   <div id="pads">
@@ -148,6 +152,7 @@
     <div class="grp">
       <button class="pad" id="padB" type="button">BRAKE</button>
       <button class="pad" id="padH" type="button">DRIFT</button>
+      <button class="pad" id="padN" type="button">BOOST</button>
       <button class="pad" id="padG" type="button">GAS</button>
     </div>
   </div>
@@ -173,6 +178,8 @@
       </div>
       <div class="label">Paint</div>
       <div class="swatches" id="swatches"></div>
+      <div class="label">Drift assist <b id="assistVal" style="color:var(--accent)">70%</b></div>
+      <input type="range" id="assistSl" min="0" max="100" value="70" style="width:100%;accent-color:#ffb23d" aria-label="Drift assist">
       <button id="go" type="button" disabled>Loading…</button>
       <button id="tuneMenuBtn" type="button" class="tool" style="width:100%;margin-top:8px;padding:12px;font-size:15px">Tune this car (U)</button>
       <details class="help">
@@ -181,7 +188,12 @@
           <b>W / ↑</b><span>Throttle (automatic gearbox)</span>
           <b>S / ↓</b><span>Brake, reverse when stopped</span>
           <b>A D / ← →</b><span>Steer</span>
-          <b>Space</b><span>Handbrake, starts a drift</span>
+          <b>Space</b><span>Handbrake drift: hold it and turn</span>
+          <b>Shift / E</b><span>Drift button: hold it and turn, drifts for you</span>
+          <b>Tap S, then turn</b><span>Brake-tap drift above 30 km/h</span>
+          <b>N / F</b><span>Boost (limited tank, it recharges)</span>
+          <b>[ ]</b><span>Less / more drift assist</span>
+          <b>Controller</b><span>Stick steers, triggers gas/brake, A handbrake, X drift</span>
           <b>H</b><span>Rev the engine (flames at the limiter)</span>
           <b>G C V M R</b><span>Garage, paint, camera, sound, reset</span>
           <b>T Q P</b><span>Rain, quality, pause</span>
@@ -202,6 +214,37 @@
 <script src="tune-config.js"></script>
 <script src="tune-core.js"></script>
 <script>
+/* ======================================================================
+   DRIFT SETTINGS: every important drift value lives here. Tweak freely.
+   Angles are in degrees, speeds in m/s (8.5 m/s = about 30 km/h), times in seconds.
+   ====================================================================== */
+var DRIFT = {
+  DriftAssistStrength: 0.7,    // 0 = pure physics, 1 = full arcade help (also the slider in the menu, and [ ] keys)
+  MinDriftSpeed: 8.5,          // no drift below this speed (about 30 km/h) so the car never spins at low speed
+  TargetDriftAngleMin: 20,     // the assist keeps the drift angle between these two values
+  TargetDriftAngleMax: 45,
+  MaxDriftAngle: 70,           // above this the car is gently pulled back instead of spinning
+  EndAngle: 8,                 // drift ends when the angle stays under this for EndAngleTime
+  EndAngleTime: 0.35,
+  NormalRearGrip: 1.0,         // multiplier on the rear tyre grip normally
+  RearGripDuringDrift: 0.70,   // multiplier on the rear tyre grip while drifting (front grip stays high)
+  FrontGripBoost: 0.08,        // a little extra front grip in a drift so steering keeps working
+  GripEntryTime: 0.16,         // how fast the rear lets go when a drift starts (smooth kick instead of a snap)
+  GripRecoveryTime: 0.45,      // how long the rear grip takes to come back when the drift ends
+  EntryKick: 3.2,              // yaw kick (rad/s^2) that swings the rear out at the start of a drift
+  EntryKickTime: 0.22,
+  CountersteerStrength: 1.0,   // how hard the assist counter-steers
+  DriftSpeedRetention: 0.6,    // 0..1 how much speed the drift keeps (the assist adds a little push)
+  SlideMomentum: 0.4,          // 0..1 how freely the car keeps flowing in its drift direction
+  FlickKick: 1.1,              // extra swing when you flick from a left drift to a right drift
+  HoldTimeMin: 0.1,            // after you let go of the steering the angle fades over this long (assist 0) ...
+  HoldTimeMax: 1.0,            // ... and this long (assist 1)
+  BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
+  BrakeTapWindow: 0.7,         // after a tap you have this long to turn sharply to start the drift
+  BrakeTapSteer: 0.45,         // how sharply you must turn after the tap
+  SteeringSmoothing: 0.5       // 0 = snappy keyboard steering, 1 = very smooth
+};
+try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_as)) DRIFT.DriftAssistStrength = Math.min(1, Math.max(0, _as)); } catch (e) {}
 (function () {
   "use strict";
   var TAU = Math.PI * 2;
@@ -1027,7 +1070,9 @@
         var cm = new THREE.MeshBasicMaterial({ map: t, color: 0xfff0c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });   // white-hot inner core: same flame picture, shorter and narrower, drawn on top
         var vc = new THREE.Mesh(cellGeos[0], cm), hc = new THREE.Mesh(cellGeos[1], cm); hc.rotation.x = Math.PI / 2; vc.scale.set(0.62, 0.5, 1); hc.scale.set(0.62, 0.5, 1);
         pg.add(va); pg.add(ha); pg.add(vc); pg.add(hc); pg.visible = false; scene.add(pg);
-        pjets.push({ g: pg, m: pm, cm: cm, va: va, ha: ha, vc: vc, hc: hc, life: 0, max: 1, len: 2, wid: 0.8, sd: 1, ox: 0, oy: 0, oz: 0, spread: 0, swap: 0, cell: 0 });
+        var fm = new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });   // seen from behind: a flame card that always faces the camera and licks upward
+        var fb = new THREE.Mesh(cellGeos[0], fm); fb.visible = false; fb.frustumCulled = false; scene.add(fb);
+        pjets.push({ fb: fb, fm: fm, g: pg, m: pm, cm: cm, va: va, ha: ha, vc: vc, hc: hc, life: 0, max: 1, len: 2, wid: 0.8, sd: 1, ox: 0, oy: 0, oz: 0, spread: 0, swap: 0, cell: 0 });
       }
     }, undefined, function () {});
   } catch (e) {}
@@ -1051,6 +1096,7 @@
       var tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; FLAME_TEX[id] = tex; return tex;
     } catch (e) { return flameAtlas; }
   }
+  function nitroColor(pj) { return 0xffffff; }
   function exhaustOf(entry) {
     if (entry.exh) return entry.exh;
     var d = entry.def, sc = (entry.group.scale && entry.group.scale.x) || 1, tips = [];
@@ -1079,7 +1125,7 @@
       if (!showFlame) { /* a pop with no visible flame: just sparks, smoke and sound */ }
       else if (flameAtlas && pjets.length) {
         var pj = pjets[pjetIdx++ % pjets.length]; pj.m.map = flameTexFor(nitro ? "blue" : FXT.color); pj.cm.color.setHex(nitro ? 0xd8ecff : 0xfff0c0);
-        pj.life = pj.max = 0.16 + Math.random() * 0.2; pj.sd = sd; pj.len = (1.7 + Math.random() * 1.8) * size; pj.wid = pj.len * 0.52 * (0.85 + Math.random() * 0.3); pj.cm.map = pj.m.map; pj.phase = Math.random() * 6.28;
+        pj.life = pj.max = 0.16 + Math.random() * 0.2; pj.sd = sd; pj.len = (1.7 + Math.random() * 1.8) * size; pj.wid = pj.len * 0.52 * (0.85 + Math.random() * 0.3); pj.cm.map = pj.m.map; pj.fm.map = pj.m.map; pj.fbRot = (Math.random() - 0.5) * 1.1; pj.phase = Math.random() * 6.28;
         pj.ox = tp.x; pj.oy = tp.y; pj.oz = tp.z; pj.spread = (Math.random() - 0.5) * 0.12; pj.swap = 0; pj.cell = pickCell();
         setFlameCell(pj, pj.cell); pj.g.visible = true;
       } else {
@@ -1157,7 +1203,7 @@
       var pj2 = pjets[pq];
       if (pj2.life <= 0) continue;
       pj2.life -= dt;
-      if (pj2.life <= 0) { pj2.g.visible = false; continue; }
+      if (pj2.life <= 0) { pj2.g.visible = false; pj2.fb.visible = false; continue; }
       var pt = 1 - pj2.life / pj2.max, pgrow = Math.min(1, pt * 4.5), pshr = 1 - 0.45 * Math.max(0, pt - 0.55) / 0.45, pfl = 0.86 + Math.random() * 0.3;
       pj2.swap -= dt;
       if (pj2.swap <= 0) { pj2.swap = 0.022 + Math.random() * 0.025; pj2.cell = pickCell(); setFlameCell(pj2, pj2.cell); }
@@ -1168,9 +1214,20 @@
       pj2.va.rotation.x = roll; pj2.ha.rotation.x = roll + Math.PI / 2; pj2.vc.rotation.x = roll; pj2.hc.rotation.x = roll + Math.PI / 2;
       var cosA = Math.max(0, lc.x / Math.max(0.01, lc.length())), lenK = 1 - 0.6 * clamp((cosA - 0.72) / 0.25, 0, 1);   // seen from behind the jet points at the lens, so shorten it
       pj2.g.scale.set(pj2.len * lenK * pgrow * pshr * pfl, pj2.wid * (0.8 + 0.3 * pgrow) * pfl, 1);
+      // from behind the car: fade the jet and show a big flickering flame that rises from the tip and faces the lens
+      var behindW = clamp((cosA - 0.5) / 0.4, 0, 1);
+      if (behindW > 0.02) {
+        pj2.fb.visible = true; pj2.fb.geometry = pj2.va.geometry;
+        pj2.fb.position.set(pj2.g.position.x - Math.sin(S.h) * 0.2, pj2.g.position.y + 0.04, pj2.g.position.z - Math.cos(S.h) * 0.2);
+        pj2.fb.quaternion.copy(camera.quaternion); pj2.fb.rotateZ(Math.PI / 2 + pj2.fbRot + Math.sin(fireTime * 30 + pj2.phase) * 0.12);
+        var fs2 = pj2.len * 0.9 * Math.min(1, pt * 5) * (1 - 0.4 * Math.max(0, pt - 0.5) / 0.5) * pfl;
+        pj2.fb.scale.set(fs2, fs2 * 0.62, 1);
+        pj2.fm.opacity = Math.min(1, (1 - pt * pt) * 1.3) * behindW * (0.6 + Math.random() * 0.4);
+        pj2.fm.color.setHex(nitroColor(pj2));
+      } else pj2.fb.visible = false;
       var cdx = camera.position.x - (pj2.g.position.x - Math.sin(S.h) * pj2.len * pgrow * pshr), cdz = camera.position.z - (pj2.g.position.z - Math.cos(S.h) * pj2.len * pgrow * pshr), cdy = camera.position.y - pj2.g.position.y;
       var camFade = clamp((Math.sqrt(cdx * cdx + cdy * cdy + cdz * cdz) - 2.2) / 3.5, 0.0, 1);
-      pj2.m.opacity = Math.min(1, (1 - pt * pt) * 1.2) * (0.25 + 0.75 * camFade); pj2.cm.opacity = Math.min(1, (1 - pt) * 1.5) * (0.2 + 0.8 * camFade) * (0.7 + Math.random() * 0.3);
+      pj2.m.opacity = Math.min(1, (1 - pt * pt) * 1.2) * (0.25 + 0.75 * camFade) * (1 - 0.7 * behindW); pj2.cm.opacity = Math.min(1, (1 - pt) * 1.5) * (0.2 + 0.8 * camFade) * (0.7 + Math.random() * 0.3);
     }
     for (var m = 0; m < embers.length; m++) {          // sparks flying off the flame
       var em = embers[m];
@@ -1381,7 +1438,7 @@
   function physics(dt) {
     var u = S.u, v = S.v;
     /* inputs */
-    S.thr += ((inp.gas ? 1 : 0) - S.thr) * Math.min(1, dt * 8);
+    S.thr += ((inp.gas ? (inp.gasA === undefined ? 1 : inp.gasA) : 0) - S.thr) * Math.min(1, dt * 8);
     S.brk += ((inp.brake ? 1 : 0) - S.brk) * Math.min(1, dt * 14);
     S.hand += ((inp.hand ? 1 : 0) - S.hand) * Math.min(1, dt * (inp.hand ? 30 : 9));
     var thrOut = 0, brkOut = 0, rev = 0;
@@ -1390,19 +1447,55 @@
     else if (inp.brake && inp.gas) { thrOut = S.thr; brkOut = S.brk; }
     S.brakeOn = brkOut > 0.15;
 
-    /* steering with speed-sensitive lock plus counter-steer assist */
+    /* ================= DRIFT SYSTEM ================= */
+    var DR = DRIFT, asst = DR.DriftAssistStrength;
     var tgt = inp.left - inp.right;
-    var rate = tgt === 0 ? 6.0 : (S.driftOn ? 9.0 / (1 + Math.abs(u) / 50) : 5.4 / (1 + Math.abs(u) / 32));   // steering is quicker while drifting so you can flick the car left and right
+    var rate = (tgt === 0 ? 6.0 : (S.driftOn ? 9.0 / (1 + Math.abs(u) / 50) : 5.4 / (1 + Math.abs(u) / 32))) * (1.8 - DR.SteeringSmoothing);   // keyboard steering smoothing
     S.steer += clamp(tgt - S.steer, -rate * dt, rate * dt);
     var dmax = 0.62 / (1 + Math.pow(Math.abs(u) / 28, 1.6));
-    var beta = Math.atan2(v, Math.max(Math.abs(u), 1));
-    var driftOn = u > 6 && (inp.gas || S.hand > 0.3) && (Math.abs(S.steer) > 0.15 || (S.driftLatch && u > 9 && Math.abs(beta) > 0.1)) && (S.hand > 0.3 || Math.abs(beta) > 0.2 || (S.wheelspin > 0.3 && Math.abs(S.steer) > 0.4) || (S.driftLatch && u > 9) || (S.thr > 0.4 && Math.abs(S.steer) > 0.35 && u > 10 && u < 40 && S.gear <= 4));
-    S.driftLatch = driftOn;
-    S.driftOn = driftOn;
+    var beta = Math.atan2(v, Math.max(Math.abs(u), 1)), aBeta = Math.abs(beta), aS = Math.abs(S.steer);
+    // brake-tap detector: a short brake press opens a window for a sharp turn
+    if (inp.brake) S.brkHeld = (S.brkHeld || 0) + dt;
+    else { if ((S.brkHeld || 0) > 0 && S.brkHeld < DR.BrakeTapMaxTime && spTot > DR.MinDriftSpeed * 1.3) S.tapWin = DR.BrakeTapWindow; S.brkHeld = 0; }
+    S.tapWin = Math.max(0, (S.tapWin || 0) - dt);
+    var btn = !!inp.dbtn || S.hand > 0.3, req = false, spTot = Math.hypot(u, v);     // total speed, so a sideways car is not counted as slow
+    if (spTot > DR.MinDriftSpeed && u > 0) {
+      if (S.hand > 0.3 && aS > 0.1) req = true;                                   // a) handbrake while turning
+      else if (S.tapWin > 0 && aS > DR.BrakeTapSteer) req = true;                 // b) brake tap, then turn sharply
+      else if (inp.dbtn && aS > 0.15) req = true;                                 // c) dedicated drift button
+      else if (inp.gas && aBeta > 0.2 && aS > 0.15) req = true;                   // already sliding on the throttle: keep it a drift
+      else if (S.thr > 0.7 && aS > 0.8 && u > 11 && u < 40 && S.gear <= 4) req = true;   // power-over on a hard turn
+    }
+    var wasOn = !!S.driftOn;
+    S.lowT = wasOn && aBeta < DR.EndAngle * 0.01745 ? (S.lowT || 0) + dt : 0;                      // angle too small for too long
+    S.noSteerT = wasOn && !btn && aS < 0.12 ? (S.noSteerT || 0) + dt : 0;                          // button released and wheel straight
+    var holdTime = DR.HoldTimeMin + (DR.HoldTimeMax - DR.HoldTimeMin) * asst;
+    var driftOn = req || (wasOn && spTot > DR.MinDriftSpeed * 0.7 && S.lowT < DR.EndAngleTime && S.noSteerT < holdTime * 0.5 + 0.1);
+    S.driftOn = driftOn; S.driftLatch = driftOn; S.driftBeta = beta;
+    if (driftOn && aS > 0.15) {
+      var ndir = S.steer > 0 ? 1 : -1;
+      if (wasOn && S.driftDir && ndir !== S.driftDir) S.r += ndir * DR.FlickKick * (0.4 + 0.6 * asst) * 1.0;     // the flick: swing the car across to the other side
+      S.driftDir = ndir;
+    }
+    if (!S.driftDir) S.driftDir = S.steer >= 0 ? 1 : -1;
+    if (!wasOn && driftOn) S.kickT = DR.EntryKickTime;
+    if ((S.kickT || 0) > 0) { S.kickT -= dt; S.r += S.driftDir * DR.EntryKick * dt * (0.4 + 0.6 * asst); }   // smooth kick of the rear
+    // grip blend 0..1: smooth in on entry, slow recovery on exit (no on/off switch)
+    S.dg = clamp((S.dg || 0) + clamp((driftOn ? 1 : 0) - (S.dg || 0), -dt / DR.GripRecoveryTime, dt / DR.GripEntryTime), 0, 1);
+    var dgS = S.dg * S.dg * (3 - 2 * S.dg);
+    // the steering you are holding fades slowly when you let go, so the angle does not snap back
+    S.holdS = Math.max(aS, (S.holdS || 0) * Math.exp(-dt / Math.max(0.05, holdTime)));
     if (driftOn) {
-      // drift assist: the steering input chooses the drift angle, the car steers itself to hold it
-      var bt = -Math.sign(S.steer) * (0.1 + 0.5 * Math.abs(S.steer) * Math.abs(S.steer) + 0.2 * Math.abs(S.steer));   // up to about 45 degrees: sideways but still fast   // little steering = small angle, full steering = big angle; centre = the car straightens itself
-      S.delta = clamp(DRIFTK * (beta - bt), -0.72, 0.72);
+      var minA = DR.TargetDriftAngleMin * 0.01745, maxA = DR.TargetDriftAngleMax * 0.01745, maxD = DR.MaxDriftAngle * 0.01745;
+      var angT = minA + (maxA - minA) * clamp(0.55 * S.thr + 0.45 * S.holdS, 0, 1);    // more gas = wider angle, more steering = wider angle
+      var bt = -S.driftDir * angT;
+      if (aBeta > maxD) bt = (beta < 0 ? -1 : 1) * maxA * 0.5;                        // over the limit: pull back gently
+      var overA = (beta * bt > 0 && aBeta > Math.abs(bt)) ? aBeta - Math.abs(bt) : 0;                         // beyond the target angle: counter-steer harder
+      var dAssist = clamp(DRIFTK * DR.CountersteerStrength * (beta - bt) * (1 + 2.5 * clamp(overA / 0.12, 0, 1)) - 0.06 * S.r * DR.CountersteerStrength, -0.72, 0.72);
+      var dPlayer = clamp(S.steer * dmax, -0.62, 0.62);
+      var wA = Math.sqrt(asst);                                                         // how much of the steering the assist owns
+      if (aBeta > maxA) wA = Math.max(wA, asst * clamp(0.6 + (aBeta - maxA) / 0.15, 0, 1));   // outside the target range the assist takes over
+      S.delta = dPlayer + (dAssist - dPlayer) * wA;                                    // 0 = you steer, 1 = full assist
     } else {
       var assist = u > 3 ? clamp(Math.atan2(v + A * S.r, u) * ASSIST * (1 + 1.3 * Math.abs(S.steer)), -0.5, 0.5) : 0;
       S.delta = clamp(S.steer * dmax + assist, -0.62, 0.62);
@@ -1431,7 +1524,7 @@
     /* nitrous: hold N, limited tank that recharges when you let go */
     NOS.on = !!inp.nos && NOS.max > 0 && NOS.tank > 0.05 && S.thr > 0.5;
     if (NOS.on) NOS.tank = Math.max(0, NOS.tank - dt); else if (NOS.max > 0 && !inp.nos) NOS.tank = Math.min(NOS.max, NOS.tank + NOS.rech * dt);
-    var Td = rpm > REVLIM ? 0 : torque(rpm * 7400 / REVLIM) * thrOut * ENG * (driftOn ? 1.22 : 1) * tbM * (NOS.on ? 1 + NOS.pow : 1);
+    var Td = rpm > REVLIM ? 0 : torque(rpm * 7400 / REVLIM) * thrOut * ENG * (1 + 0.22 * dgS) * tbM * (NOS.on ? 1 + NOS.pow : 1);
     var Fdrive = Td * ratio * 0.88 / RW;
     if (rev > 0) Fdrive = -rev * 5200 * (Math.abs(u) > 9 ? 0 : 1);
     if (thrOut < 0.05 && rev === 0) Fdrive -= sat(u) * (250 + 70 * GEARS[S.gear]);
@@ -1446,7 +1539,7 @@
     var wl = u * cd + vf * sd, wt = -u * sd + vf * cd;
     var af = Math.atan2(wt, Math.sqrt(wl * wl + 0.8));
     var dfk = 1 + DOWNF * Math.min(u * u, 3600) / 3600 * 0.6;
-    var maxF = MUF * WET * dfk * Fzf;
+    var maxF = MUF * WET * dfk * Fzf * (1 + DR.FrontGripBoost * dgS);
     var Fxf = -sat(wl / 0.8) * Math.min(brkOut * BRK * BIAS, 0.97 * maxF, stopLim) + Fdrive * DRIVE_F;
     Fxf = clamp(Fxf, -0.97 * maxF, 0.97 * maxF);
     var Fyf = -maxF * Math.sin(CT * Math.atan(BT * af));
@@ -1457,7 +1550,12 @@
 
     /* rear tyre */
     var ar = Math.atan2(vr, Math.sqrt(u * u + 0.8));
-    var maxR = MUR * WET * dfk * Fzr * (driftOn && S.gear <= 3 && thrOut > 0.5 ? (DRIVE_F > 0.6 ? 0.8 : 0.64) : 1);
+    var rearK = DR.NormalRearGrip + (DR.RearGripDuringDrift - DR.NormalRearGrip) * dgS;                 // smooth grip curve
+    rearK += (1 - rearK) * clamp((u - 22) / 30, 0, 0.35);                                              // less loose at very high speed
+    if (DRIVE_F > 0.6) rearK += (1 - rearK) * 0.5;                                                     // front-wheel-drive cars drift less
+    rearK *= 1 - 0.06 * S.thr * dgS;                                                                   // more gas = looser rear = wider angle
+    rearK += (DR.NormalRearGrip - rearK) * clamp((aBeta - DR.MaxDriftAngle * 0.01745) / 0.35, 0, 1) * (0.3 + 0.7 * asst);   // past the max angle the rear hooks up again
+    var maxR = MUR * WET * dfk * Fzr * rearK;
     var Fxr = Fdrive * (1 - DRIVE_F) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
     S.wheelspin = Math.max(0, Math.abs(Fxr) / maxR - 1);
     var Fyr = -maxR * Math.sin(CT * Math.atan(BT * ar));
@@ -1473,8 +1571,9 @@
 
     /* resistance */
     var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5);
-    var Fx = Fxbf + Fxr - Fres + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr;
-    var Mz = A * Fybf - B * Fyr - 700 * S.r - (Math.abs(beta) > 0.9 ? 1800 * S.r : 0) - (driftOn ? 1500 * S.r : 0) - (driftOn && Math.abs(S.r) > 1.2 ? 4000 * S.r * (Math.abs(S.r) - 1.2) : 0);
+    var keep = M * G0 * 0.22 * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * thrOut;   // drift speed retention
+    var Fx = Fxbf + Fxr - Fres + keep + (NOS.on ? M * (3 + 9 * NOS.pow) : 0) + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr;
+    var Mz = A * Fybf - B * Fyr - 700 * S.r - (Math.abs(beta) > 0.9 ? 1800 * S.r : 0) - 1500 * S.r * dgS * (1 - 0.3 * DR.SlideMomentum) - (driftOn && Math.abs(S.r) > 1.2 ? 4000 * S.r * (Math.abs(S.r) - 1.2) : 0);
 
     S.u += (Fx / M + v * S.r) * dt;
     S.v += (Fy / M - u * S.r) * dt;
@@ -1493,10 +1592,10 @@
     S.x += S.vx * dt; S.z += S.vz * dt;
     /* drift line assist (drifting only): the car is gently turned so that its PATH follows the road ahead.
        You choose the angle with the steering, the assist takes care of the line. Normal driving is untouched. */
-    if (S.driftOn && u > 8 && !G.holding) {
+    if (S.driftOn && u > 8 && !G.holding && asst > 0) {
       var ti = Math.min(N - 1, S.idx + Math.round(12 + u * 0.8)), pathDir = Math.atan2(S.vx, S.vz);
       var verr = angDiff(pathDir, Math.atan2(PX[ti] - S.x, PZ[ti] - S.z));
-      S.r += clamp(verr, -0.4, 0.4) * 1.1 * Math.min(1, Math.abs(S.steer) * 2.5) * (1 - 0.4 * Math.min(1, Math.abs(S.steer))) * dt;
+      S.r += clamp(verr, -0.4, 0.4) * 1.1 * asst * Math.min(1, Math.abs(S.steer) * 2.5) * (1 - 0.4 * Math.min(1, Math.abs(S.steer))) * dt;
     }
     S.h += S.r * dt;
   }
@@ -1547,7 +1646,7 @@
     var spd = Math.hypot(S.u, S.v), slip = Math.atan2(Math.abs(S.v), Math.max(Math.abs(S.u), 0.1));
     G.inZone = ZONE[wi] === 1;
     G.topSpeed = Math.max(G.topSpeed, spd);
-    var drifting = spd > 9 && slip > 0.22 && S.u > 0;
+    var drifting = S.driftOn && spd > DRIFT.MinDriftSpeed && slip > 0.18 && S.u > 0;
     if (drifting) {
       G.driftT += dt; G.grace = 0;
       G.mult = Math.min(5, 1 + Math.floor(G.driftT / 1.5) * 0.5);
@@ -1566,7 +1665,7 @@
     G.slip = slip; G.drifting = drifting;
     var rearSlide = spd > 4 && (slip > 0.16 || S.hand > 0.5 || S.wheelspin > 0.25);
     G.rearSlide = rearSlide;
-    G.squeal = clamp(Math.max(slip - 0.12, S.slipF - 0.2, S.wheelspin * 0.4, S.hand * Math.min(spd / 12, 1) * 0.6) * 2.4, 0, 1) * Math.min(spd / 8, 1);
+    G.squeal = clamp(Math.max(S.driftOn ? Math.abs(S.driftBeta || 0) * 1.1 + Math.min(spd / 60, 0.5) - 0.1 : 0, slip - 0.12, S.slipF - 0.2, S.wheelspin * 0.4, S.hand * Math.min(spd / 12, 1) * 0.6) * 2.4, 0, 1) * Math.min(spd / 8, 1);
   }
 
   /* ================= audio ================= */
@@ -1659,14 +1758,34 @@
 
   /* ================= input ================= */
   function kd(a, b) { return keys[a] || keys[b] ? 1 : 0; }
+  var lastRumble = 0;
   function readInput() {
     inp.gas = kd("KeyW", "ArrowUp") || touch.gas;
     inp.brake = kd("KeyS", "ArrowDown") || touch.brake;
     inp.left = kd("KeyA", "ArrowLeft") || touch.left;
     inp.right = kd("KeyD", "ArrowRight") || touch.right;
-    inp.hand = kd("Space", "ShiftLeft") || touch.hand;
+    inp.hand = kd("Space") || touch.hand;                     // handbrake
+    inp.dbtn = kd("ShiftLeft", "ShiftRight") || keys.KeyE || keys.KeyX || touch.dbtn ? 1 : 0;   // dedicated drift button
     inp.rev = keys.KeyH ? 1 : 0;
-    inp.nos = keys.KeyN || touch.nos ? 1 : 0;
+    inp.nos = keys.KeyN || keys.KeyF || touch.nos ? 1 : 0;
+    inp.gasA = undefined;
+    var gp = null;
+    try { var gps = navigator.getGamepads ? navigator.getGamepads() : []; for (var gi = 0; gi < gps.length; gi++) if (gps[gi] && gps[gi].connected) { gp = gps[gi]; break; } } catch (e) {}
+    if (gp) {                                                 // controller: analog stick steers, triggers = throttle and brake, A = handbrake, X/B = drift button
+      var ax = gp.axes[0] || 0; ax = Math.abs(ax) < 0.08 ? 0 : (ax - Math.sign(ax) * 0.08) / 0.92;
+      if (ax) { inp.left = Math.max(inp.left, clamp(-ax, 0, 1)); inp.right = Math.max(inp.right, clamp(ax, 0, 1)); }
+      var rt = gp.buttons[7] ? gp.buttons[7].value : 0, lt = gp.buttons[6] ? gp.buttons[6].value : 0;
+      if (rt > 0.05 && !inp.gas) { inp.gas = 1; inp.gasA = rt; }
+      if (lt > 0.05) inp.brake = 1;
+      if (gp.buttons[0] && gp.buttons[0].pressed) inp.hand = 1;
+      if ((gp.buttons[3] && gp.buttons[3].pressed) || (gp.buttons[5] && gp.buttons[5].pressed)) inp.nos = 1;   // Y or right bumper = boost
+      if ((gp.buttons[2] && gp.buttons[2].pressed) || (gp.buttons[1] && gp.buttons[1].pressed)) inp.dbtn = 1;
+      var nowT = performance.now();
+      if (S.driftOn && nowT - lastRumble > 250 && gp.vibrationActuator && gp.vibrationActuator.playEffect) {      // vibration while drifting
+        lastRumble = nowT;
+        try { gp.vibrationActuator.playEffect("dual-rumble", { duration: 300, weakMagnitude: 0.15 + 0.35 * (S.dg || 0), strongMagnitude: 0.05 + 0.25 * (S.dg || 0) }); } catch (e) {}
+      }
+    }
   }
   var startEl = document.getElementById("start");
   function checkpoint(i) {
@@ -1769,6 +1888,7 @@
   window.addEventListener("keydown", function (e) {
     if (e.target && e.target.tagName === "INPUT") return;                  // typing a preset name
     if (window.TUNE && TUNE.isOpen()) { if (e.code === "KeyU") TUNE.close(); return; }
+    if ((e.code === "BracketLeft" || e.code === "BracketRight") && !e.repeat) { setAssist(DRIFT.DriftAssistStrength + (e.code === "BracketRight" ? 0.1 : -0.1), true); return; }
     if (e.code === "KeyU" && !e.repeat) { e.preventDefault(); if (window.TUNE) TUNE.open(); return; }
     if (G.holding && (e.code === "Enter" || e.code === "Space")) { e.preventDefault(); restartRun(); return; }
     if (!startEl.hidden) {
@@ -1801,11 +1921,20 @@
     el.addEventListener("pointerdown", on); el.addEventListener("pointerup", off); el.addEventListener("pointercancel", off); el.addEventListener("lostpointercapture", off);
     el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
-  bindPad("padL", "left"); bindPad("padR", "right"); bindPad("padG", "gas"); bindPad("padB", "brake"); bindPad("padH", "hand");
+  bindPad("padL", "left"); bindPad("padR", "right"); bindPad("padG", "gas"); bindPad("padB", "brake"); bindPad("padH", "dbtn"); bindPad("padN", "nos");
   document.getElementById("resetBtn").addEventListener("click", resetCar);
   document.getElementById("rainBtn").addEventListener("click", function () { setRain(!rainOn); });
   document.getElementById("qualBtn").addEventListener("click", toggleQuality);
   document.getElementById("carBtn").addEventListener("click", nextCar);
+  var elAsSl = document.getElementById("assistSl"), elAsVal = document.getElementById("assistVal");
+  function setAssist(v, say) {
+    v = clamp(Math.round(v * 20) / 20, 0, 1); DRIFT.DriftAssistStrength = v;
+    elAsSl.value = Math.round(v * 100); elAsVal.textContent = Math.round(v * 100) + "%";
+    try { localStorage.setItem("touge-assist", String(v)); } catch (e) {}
+    if (say) toast("Drift assist " + Math.round(v * 100) + "%" + (v === 0 ? " (pure physics)" : v === 1 ? " (full help)" : ""), "good");
+  }
+  elAsSl.addEventListener("input", function () { setAssist(elAsSl.value / 100, false); });
+  setAssist(DRIFT.DriftAssistStrength, false);
   var tunePaused = false;
   if (window.TUNE) {
     TUNE.attach({
@@ -1827,7 +1956,7 @@
   var elScore = document.getElementById("score"), elBest = document.getElementById("best"), elChain = document.getElementById("chain"),
       elChainPts = document.getElementById("chainPts"), elChainMult = document.getElementById("chainMult"), elToast = document.getElementById("toast"),
       elLap = document.getElementById("lap"), elBestLap = document.getElementById("bestLap"), elSpeed = document.getElementById("speed"),
-      elVig = document.getElementById("vig"), elStreak = document.getElementById("streak"), elZone = document.getElementById("zoneTag"), elGear = document.getElementById("gear"), elRpm = document.getElementById("rpmFill");
+      elVig = document.getElementById("vig"), elNos = document.getElementById("nosFill"), elStreak = document.getElementById("streak"), elZone = document.getElementById("zoneTag"), elGear = document.getElementById("gear"), elRpm = document.getElementById("rpmFill");
   function fmtNum(n) { return Math.round(n).toLocaleString("en-US"); }
   function fmtTime(t) { var m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1); }
   function toast(text, cls) { elToast.textContent = text; elToast.className = "on " + cls; G.toastT = 2.2; }
@@ -1845,6 +1974,7 @@
     elGear.textContent = S.u < -0.8 ? "R" : Math.abs(S.u) < 0.3 && !inp.gas ? "N" : String(S.gear + 1);
     elRpm.style.width = clamp((S.rpm - 900) / 6600, 0, 1) * 100 + "%";
     elRpm.className = S.rpm > 6700 ? "hot" : "";
+    elNos.style.width = (NOS.max > 0 ? clamp(NOS.tank / NOS.max, 0, 1) * 100 : 0) + "%"; elNos.className = NOS.on ? "on" : "";
     elVig.style.opacity = String(clamp(Math.abs(S.u) / 55, 0, 1) * 0.85);
     elStreak.style.opacity = String(clamp((Math.abs(S.u) - 32) / 40, 0, 1) * 0.32);   // speed streaks only when really fast
   }
@@ -1886,7 +2016,8 @@
     shake = G.hit * 0.25; G.hit *= Math.pow(0.02, dt);
     camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
     camera.lookAt(S.x + Math.sin(camAng) * 7, S.y + 0.9 - S.slope * 7, S.z + Math.cos(camAng) * 7);
-    var fov = 64 + Math.min(speed, 65) * 0.3;
+    camera.rotateZ((S.driftDir || 0) * clamp(Math.abs(S.driftBeta || 0) * 0.25, 0, 0.12) * (S.dg || 0));   // lean the view into the drift
+    var fov = 64 + Math.min(speed, 65) * 0.3 + (NOS.on ? 8 : 0);
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   }
   function syncCar(dt) {
