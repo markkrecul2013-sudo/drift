@@ -237,9 +237,9 @@
 var DRIFT = {
   DriftAssistStrength: 0.7,    // 0 = pure physics, 1 = full arcade help (also the slider in the menu, and [ ] keys)
   MinDriftSpeed: 8.5,          // no drift below this speed (about 30 km/h) so the car never spins at low speed
-  TargetDriftAngleMin: 20,     // the assist keeps the drift angle between these two values
-  TargetDriftAngleMax: 45,
-  MaxDriftAngle: 70,           // above this the car is gently pulled back instead of spinning
+  TargetDriftAngleMin: 25,     // the assist keeps the drift angle between these two values
+  TargetDriftAngleMax: 62,     // full steering + full gas = this wide (almost sideways)
+  MaxDriftAngle: 95,           // above this the car is gently pulled back instead of spinning
   EndAngle: 8,                 // drift ends when the angle stays under this for EndAngleTime
   EndAngleTime: 0.35,
   NormalRearGrip: 1.0,         // multiplier on the rear tyre grip normally
@@ -258,6 +258,8 @@ var DRIFT = {
   BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
   BrakeTapWindow: 0.7,         // after a tap you have this long to turn sharply to start the drift
   BrakeTapSteer: 0.45,         // how sharply you must turn after the tap
+  SlideKeep: 0.4,              // 0..1 in a slide the car keeps travelling in the same direction instead of being dragged round to where the nose points (drive sideways along the road)
+  DriftPush: 0.45,             // strength of the push that keeps your speed in a slide
   SpinGuard: 0.85,             // 0..1 safety net: if the car swings past about 60 degrees or spins fast it is caught before it loops (works in any assist level)
   SteeringSmoothing: 0.5,      // 0 = snappy keyboard steering, 1 = very smooth
   DonutMaxSpeed: 15,           // donuts: hold drift button or handbrake + gas + full steering below this speed
@@ -1802,7 +1804,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var beta = Math.atan2(v, Math.max(Math.abs(u), 1)), aBeta = Math.abs(beta), aS = Math.abs(S.steer);
     // spin guard: how close is the car to looping out? 0 = fine, 1 = about to spin
     var spTot0 = Math.hypot(u, v);
-    var gOver = DR.SpinGuard * Math.min(1, clamp((aBeta - 1.05) / 0.35, 0, 1) + clamp((Math.abs(S.r) - 2.6) / 1.2, 0, 1));
+    var gOver = DR.SpinGuard * Math.min(1, clamp((aBeta - 1.3) / 0.3, 0, 1) + clamp((Math.abs(S.r) - 3.2) / 1.2, 0, 1));
     if (spTot0 < 5 || (S.dn || 0) > 0.3) gOver = 0;                                    // no guard in a donut or when almost stopped
     S.gOver = gOver;
     // brake-tap detector: a short brake press opens a window for a sharp turn
@@ -1859,7 +1861,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       S.delta = clamp(S.steer * dmax + assist, -0.8, 0.8);
     }
     if (gOver > 0) {                                                                  // counter-steer hard towards a safe angle (about 28 degrees)
-      var safeD = clamp(DRIFTK * 1.6 * (beta - (beta < 0 ? -0.5 : 0.5)), -0.85, 0.85);
+      var safeD = clamp(DRIFTK * 1.6 * (beta - (beta < 0 ? -0.9 : 0.9)), -0.85, 0.85);
       S.delta += (safeD - S.delta) * Math.min(1, gOver * 1.3);
     }
     S.betaPrev = beta;
@@ -1914,7 +1916,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var rearK = DR.NormalRearGrip + (DR.RearGripDuringDrift - DR.NormalRearGrip) * dgS;                 // smooth grip curve
     rearK += (1 - rearK) * clamp((u - 22) / 30, 0, 0.35);                                              // less loose at very high speed
     if (DRIVE_F > 0.6) rearK += (1 - rearK) * 0.5;                                                     // front-wheel-drive cars drift less
-    rearK *= 1 - 0.06 * S.thr * dgS;
+    rearK *= 1 - 0.12 * S.thr * S.holdS * dgS;
     rearK += (DR.DonutRearGrip - rearK) * S.dn;                                                          // donut: rear tyres spin                                                                   // more gas = looser rear = wider angle
     rearK += (1 - rearK) * clamp((12 - spTot) / 6, 0, 0.6) * dgS;                                       // slow and sideways: the rear grips more so the car does not spin
     rearK += (DR.NormalRearGrip - rearK) * clamp((aBeta - DR.MaxDriftAngle * 0.01745) / 0.35, 0, 1) * (0.3 + 0.7 * asst);   // past the max angle the rear hooks up again
@@ -1935,13 +1937,13 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
 
     /* resistance */
     var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5) + (S.off ? 0.28 * M * G0 * sat(u / 1.0) : 0);   // grass drags hard
-    var keep = (inp.gas && spTot < 30) ? M * G0 * 0.4 * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
+    var keep = (inp.gas && spTot < 32) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.3 + 0.7 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
     var kvx = spTot > 0.5 ? u / spTot : 1, kvy = spTot > 0.5 ? v / spTot : 0;     // the retention push acts along the direction of travel, so it keeps speed without changing the slide angle
     var Fx = Fxbf + Fxr - Fres + keep * kvx + (NOS.on ? M * (3 + 9 * NOS.pow) : 0) + M * G0 * S.slope / Math.sqrt(1 + S.slope * S.slope), Fy = Fybf + Fyr + keep * kvy;
     var Mz = A * Fybf - B * Fyr - (S.gOver || 0) * 5500 * S.r - 700 * S.r - (Math.abs(beta) > 0.9 ? 1800 * S.r : 0) - 1500 * S.r * dgS * (1 - 0.3 * DR.SlideMomentum) - (driftOn && Math.abs(S.r) > 1.2 ? 4000 * S.r * (Math.abs(S.r) - 1.2) : 0);
 
     S.u += (Fx / M + v * S.r) * dt;
-    S.v += (Fy / M - u * S.r) * dt;
+    S.v += (((Fybf + Fyr) * (1 - DR.SlideKeep * dgS) + keep * kvy) / M - u * S.r) * dt;     // sideways force reduced in a slide: the path keeps its direction
     S.r += (Mz / IZ) * dt;
     S.ax += (Fx / M - S.ax) * Math.min(1, dt * 6);
     S.ay += (Fy / M - S.ay) * Math.min(1, dt * 6);
@@ -1972,19 +1974,28 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     S.idx = wi;
     var dx = S.x - PX[wi], dz = S.z - PZ[wi], d = Math.hypot(dx, dz), lim = HW - 1.1;
     if (S.off && d < HW - 1.5) { S.off = false; toast("Back on the road", "good"); }
+    if (d > lim - 2.4 && d <= lim && !S.air && !S.off && d > 0.01) {      // soft zone next to the barrier: the car is eased away from it, so a slide skims along the wall instead of crashing
+      var sx = dx / d, sz = dz / d, svn = S.vx * sx + S.vz * sz;
+      if (svn > 0) {
+        var soft = Math.min(1, ((d - (lim - 2.4)) / 2.4) * 0.9 * dt * 14);
+        S.vx -= sx * svn * soft; S.vz -= sz * svn * soft;
+        var sh0 = Math.sin(S.h), sc0 = Math.cos(S.h); S.u = S.vx * sh0 + S.vz * sc0; S.v = S.vx * sc0 - S.vz * sh0;
+      }
+    }
     if (d > lim && !S.air && !S.off) {          // the barrier: it stops a car on the ground, but a flying car can go over it
       var nx = dx / d, nz = dz / d, over = d - lim;
       S.x -= nx * over; S.z -= nz * over;
       if (Math.hypot(S.vx, S.vz) > 7) sparkBurst(S.x + nx * 0.9, S.z + nz * 0.9, nx, nz, over > 0.05 ? 7 : 3);
       var vn = S.vx * nx + S.vz * nz;
       if (vn > 0) {
-        S.vx -= nx * vn * 1.3; S.vz -= nz * vn * 1.3;
-        S.vx *= 0.96; S.vz *= 0.96;
+        var hardHit = vn > 5.5;                                          // a real crash; anything softer is a scrape along the barrier
+        S.vx -= nx * vn * (hardHit ? 1.3 : 1.02); S.vz -= nz * vn * (hardHit ? 1.3 : 1.02);
+        S.vx *= hardHit ? 0.96 : 0.995; S.vz *= hardHit ? 0.96 : 0.995;
         var hs = Math.sin(S.h), hc = Math.cos(S.h);
         S.u = S.vx * hs + S.vz * hc; S.v = S.vx * hc - S.vz * hs;
-        S.r *= 0.7;
+        S.r *= hardHit ? 0.7 : 0.93;
         if (vn > 3) { G.hit = Math.min(1, vn / 14); bump(G.hit); }
-        if (vn > 2 && RDM.score > 0) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; toast("Wall! Drift score lost", "bad"); }
+        if (hardHit && RDM.score > 0) { RDM.score = 0; RDM.factor = 1; RDM.factorT = 0; toast("Wall! Drift score lost", "bad"); }
       }
     }
     var gr = GR[wi];
