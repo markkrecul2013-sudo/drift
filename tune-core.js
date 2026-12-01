@@ -94,7 +94,7 @@
     f.camF = v.camF; f.camR = v.camR;
     var gs = C.GEARSETS[u.gearset] || C.GEARSETS[0], n = gs.length;
     f.gears = gs.map(function (r, i) { var t = n > 1 ? i / (n - 1) : 0; return r * Math.pow(v.gear1, 1 - t) * Math.pow(v.geartop, t); });
-    f.final = v.final; f.shiftTime = u.shift; f.revLim = u.revLim;
+    f.final = v.final; f.shiftTime = u.shift; f.revLim = u.revLim + (b.rev ? b.rev - 7400 : 0);
     f.nos = { tank: u.nosTank, pow: u.nosPow, recharge: u.nosRecharge };
     f.fx = { exh: u.flame, ecu: (inst.ecu || 0), loud: u.loud, aggr: u.backfire, turboLvl: inst.turbo || 0, color: car(id).flame || "orange" };
     return f;

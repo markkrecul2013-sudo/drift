@@ -286,6 +286,7 @@ var DRIFT = {
   /* ---- weight transfer ---- */
   WeightTransferAmount: 1.0,   // 0 = no weight transfer, 1 = realistic, 2 = exaggerated (brake = front grip, gas = rear grip)
   CenterOfMassHeight: 0,       // metres; 0 = use the car's own value. Lower = more stable
+  RollStiffFront: 0.55,        // share of the roll stiffness at the front axle (0.5 = balanced, higher = more understeer)
   LateralTransferLoss: 0.10,   // grip lost to the weight moving to the outside wheels in hard corners
   /* ---- drift control ---- */
   HandbrakeGripMultiplier: 1.0,// 1 = rear wheels fully locked by the handbrake, lower = weaker handbrake
@@ -294,6 +295,8 @@ var DRIFT = {
   DriftTurnRate: 0.9,          // rad/s: how much your steering bends the path during a slide (0 = off). Higher = easier to take corners sideways
   ClutchKickPower: 1.6,        // press X: a burst of extra rear wheel spin (0 = off)
   LimitedSlipDiff: 0.3,        // 0 = open diff, 1 = locked: steadier power slides
+  TyreHeat: 1.0,               // 0 = no tyre temperature model, 1 = realistic (cold tyres grip less, overheated rear tyres go greasy)
+  BrakeFade: 1.0,              // 0 = no brake fade, 1 = hard repeated braking heats the brakes and they weaken
   DrivetrainType: "auto",      // "auto" = the car's own, or force "RWD", "AWD" or "FWD"
   /* ---- surfaces and feedback ---- */
   Surface: "auto",             // "auto" (the map decides), "asphalt", "wet", "dirt", "grass", "snow", "ice" (press Y to cycle)
@@ -1943,6 +1946,9 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     return 0;
   }
   function sat(x) { return clamp(x, -1, 1); }
+  var AMB_T = 22;                                                                   // ambient temperature (C)
+  function tyreLoss(T) { return T < 85 ? 0.10 * Math.pow((85 - T) / 63, 1.3) : T < 125 ? 0 : Math.min(0.16, (T - 125) / 40 * 0.12); }   // cold tyres: up to -10% grip, overheated (>125 C): up to -16%
+  function brakeLoss(T) { return T < 350 ? 0 : Math.min(0.45, (T - 350) / 500 * 0.45); }
 
   var GRIPK = 1.14, SURFDYN = 1, lastFreeX = 0, lastFreeZ = 0;
   var BASE_PHYS = { M: 1450, A: 1.30, B: 1.35, hcg: 0.52, muf: 1.38, mur: 1.56, eng: 1.12, cda: 1.0, drive_f: 0, downf: 0 };
@@ -2030,7 +2036,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   }
   function placeAt(i) {
     if (FREE) { S.x = MODELMAP.start.x; S.z = MODELMAP.start.z; S.h = MODELMAP.start.h; i = 0; lastFreeX = S.x; lastFreeZ = S.z; } else { S.x = PX[i]; S.z = PZ[i]; S.h = Math.atan2(TX[i], TZ[i]); }
-    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.idx = i; S.y = FREE ? gridH(S.x, S.z) : Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
+    S.u = S.v = S.r = S.vx = S.vz = S.steer = S.delta = S.ax = S.ay = 0; S.gear = 0; S.rpm = 1000; S.tF = S.tR = 70; S.tB = 60; S.idx = i; S.y = FREE ? gridH(S.x, S.z) : Y[i]; S.slope = 0; S.slopeS = 0; S.air = false; S.off = false; S.offT = 0; S.vy = 0; S.gv = 0; S.yInit = false; S.gY = Y[i];
     G.chain = 0; G.driftT = 0; G.mult = 1; G.grace = 0; G.lastIdx = i; G.cpHit = [false, false, false]; rdmReset();
     skidMarks[0].last = skidMarks[1].last = null;
   }
@@ -2177,17 +2183,20 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     var HCGX = (DR.CenterOfMassHeight > 0 ? DR.CenterOfMassHeight : HCG) * DR.WeightTransferAmount;
     var Fzf = Math.max(M * G0 * B / L - S.ax * M * HCGX / L, 0.2 * M * G0 * B / L);
     var Fzr = Math.max(M * G0 * A / L + S.ax * M * HCGX / L, 0.2 * M * G0 * A / L);
-    var BRK = 1.08 * M * G0 * BRKF, stopLim = M * Math.abs(u) / Math.max(dt, 1e-4) * 0.45;
+    var BRK = 1.08 * M * G0 * BRKF * (1 - DR.BrakeFade * brakeLoss(S.tB)), stopLim = M * Math.abs(u) / Math.max(dt, 1e-4) * 0.45;
 
     /* front tyre */
     var vf = v + A * S.r, vr = v - B * S.r;
     var wl = u * cd + vf * sd, wt = -u * sd + vf * cd;
     CT = DR.GripFalloff; BT = Math.tan(Math.PI / (2 * CT)) / (DR.PeakSlipAngle * 0.01745);
     var hcgE = (DR.CenterOfMassHeight > 0 ? DR.CenterOfMassHeight : HCG) * DR.WeightTransferAmount;
-    var COND = SURFACES[DR.Surface] || 1, latL = 1 - DR.LateralTransferLoss * DR.WeightTransferAmount * Math.min(1, Math.pow(Math.abs(S.ay) / (G0 * 1.4), 2)) * (hcgE / 0.52);
+    var COND = SURFACES[DR.Surface] || 1, latBase = DR.LateralTransferLoss * DR.WeightTransferAmount * Math.min(1, Math.pow(Math.abs(S.ay) / (G0 * 1.4), 2)) * (hcgE / 0.52);
+    var latL = 1 - latBase * 2 * DR.RollStiffFront, latLR = 1 - latBase * 2 * (1 - DR.RollStiffFront);      // roll stiffness split: the stiffer axle loses more grip in a corner
     var af = Math.atan2(wt, Math.sqrt(wl * wl + 0.8));
     var dfk = 1 + DOWNF * Math.min(u * u, 3600) / 3600 * 0.6;
-    var maxF = MUF * DR.FrontGrip * COND * latL * WET * SURFDYN * dfk * Fzf * (1 + DR.FrontGripBoost * dgS);
+    if (S.tF === undefined) { S.tF = S.tR = 70; S.tB = 60; }
+    var tgF = 1 - DR.TyreHeat * tyreLoss(S.tF), tgR = 1 - DR.TyreHeat * tyreLoss(S.tR);
+    var maxF = MUF * tgF * DR.FrontGrip * COND * latL * WET * SURFDYN * dfk * Fzf * (1 + DR.FrontGripBoost * dgS);
     var Fxf = -sat(wl / 0.8) * Math.min(brkOut * BRK * BIAS, 0.97 * maxF, stopLim) + Fdrive * DRVF;
     Fxf = clamp(Fxf, -0.97 * maxF, 0.97 * maxF);
     var Fyf = -maxF * Math.sin(CT * Math.atan(BT * af));
@@ -2207,7 +2216,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     rearK += (1 - rearK) * clamp((12 - spTot) / 6, 0, 0.6) * dgS;                                       // slow and sideways: the rear grips more so the car does not spin
     rearK += (DR.NormalRearGrip - rearK) * clamp((aBeta - DR.MaxDriftAngle * 0.01745) / 0.35, 0, 1) * (0.3 + 0.7 * asst);   // past the max angle the rear hooks up again
     rearK += (1 - rearK) * Math.min(1, (S.gOver || 0) * 0.9);                                         // spin guard: rear grips again
-    var maxR = MUR * DR.RearGrip * COND * latL * WET * SURFDYN * dfk * Fzr * rearK;
+    var maxR = MUR * tgR * DR.RearGrip * COND * latLR * WET * SURFDYN * dfk * Fzr * rearK;
     var Fxr = Fdrive * (1 - DRVF) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
     S.wheelspin = Math.max(0, Math.abs(Fxr) / maxR - 1);
     var Fyr = -maxR * Math.sin(CT * Math.atan(BT * ar));
@@ -2221,6 +2230,12 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       Fyr = Fyr * (1 - hb) + (-Fl * vr / vw) * hb;
     }
 
+    /* tyre and brake temperatures */
+    var useF = Math.min(1.6, Math.hypot(Fxf, Fyf) / Math.max(maxF, 1)), useR = Math.min(1.6, Math.hypot(Fxr, Fyr) / Math.max(maxR, 1)) + 0.6 * Math.min(1, S.wheelspin) + 0.5 * S.hand;
+    var air = 0.016 + 0.0011 * Math.min(Math.abs(u), 60);
+    S.tF += (24 * useF * useF * Math.min(spTot / 12, 1) - (S.tF - AMB_T) * air) * dt;
+    S.tR += (26 * useR * useR * Math.min(spTot / 12, 1) - (S.tR - AMB_T) * air) * dt;
+    S.tB += (Math.max(brkOut, 0) * Math.abs(u) * 1.7 - (S.tB - AMB_T) * (0.02 + 0.0018 * Math.abs(u))) * dt;
     /* resistance */
     var Fres = 0.5 * 1.2 * CDA * u * Math.abs(u) + 0.014 * M * G0 * sat(u / 0.5) + (S.off ? 0.28 * M * G0 * sat(u / 1.0) : 0) + (1 - SURFDYN) * 0.5 * M * G0 * sat(u / 1.0);   // grass drags hard
     var keep = (inp.gas && spTot < 34) ? M * G0 * DR.DriftPush * DR.DriftSpeedRetention * (0.75 + 0.25 * asst) * dgS * Math.min(1, aBeta / 0.4) * Math.max(thrOut, 0.7) * (1 + clamp((18 - spTot) / 10, 0, 1)) : 0;   // drift speed retention: a push along the slide that grows when the car gets slow, so a long drift does not die
@@ -2459,7 +2474,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   function updateDebug() {
     if (!DRIFT.ShowDebug) return;
     var spd = Math.hypot(S.u, S.v), ang = spd > 2 ? Math.atan2(S.v, Math.abs(S.u)) * 57.3 * (S.u < 0 ? -1 : 1) : 0;
-    dbgEl.textContent = "speed  " + (spd * 3.6).toFixed(0) + " km/h\ndrift  " + Math.abs(ang).toFixed(0) + " deg" + (S.driftOn ? "  [DRIFT]" : "") + "\nslip F " + (S.slipF * 57.3).toFixed(1) + " deg  R " + (S.slipR * 57.3).toFixed(1) + " deg\nwheelspin " + (S.wheelspin || 0).toFixed(2) + "  gear " + (S.gear + 1) + "  " + Math.round(S.rpm) + " rpm\nroad   " + DRIFT.Surface + "  assist " + DRIFT.DriftAssistStrength.toFixed(1);
+    dbgEl.textContent = "speed  " + (spd * 3.6).toFixed(0) + " km/h\ndrift  " + Math.abs(ang).toFixed(0) + " deg" + (S.driftOn ? "  [DRIFT]" : "") + "\nslip F " + (S.slipF * 57.3).toFixed(1) + " deg  R " + (S.slipR * 57.3).toFixed(1) + " deg\nwheelspin " + (S.wheelspin || 0).toFixed(2) + "\ntyres F " + Math.round(S.tF || 0) + "C  R " + Math.round(S.tR || 0) + "C  brakes " + Math.round(S.tB || 0) + "C\ngear " + (S.gear + 1) + "  " + Math.round(S.rpm) + " rpm\nroad   " + DRIFT.Surface + "  assist " + DRIFT.DriftAssistStrength.toFixed(1);
   }
   /* ================= audio ================= */
   var AU = null, muted = false;
@@ -2805,8 +2820,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     elSpeed.textContent = Math.round(Math.abs(S.u) * 3.6);
     elZone.textContent = G.inZone ? "Drift zone  ×2 points" : "";
     elGear.textContent = S.u < -0.8 ? "R" : Math.abs(S.u) < 0.3 && !inp.gas ? "N" : String(S.gear + 1);
-    elRpm.style.width = clamp((S.rpm - 900) / 6600, 0, 1) * 100 + "%";
-    elRpm.className = S.rpm > 6700 ? "hot" : "";
+    elRpm.style.width = clamp((S.rpm - 900) / (REVLIM - 900), 0, 1) * 100 + "%";
+    elRpm.className = S.rpm > REVLIM - 700 ? "hot" : "";
     elNos.style.width = (NOS.max > 0 ? clamp(NOS.tank / NOS.max, 0, 1) * 100 : 0) + "%"; elNos.className = NOS.on ? "on" : "";
     elVig.style.opacity = String(clamp(Math.abs(S.u) / 55, 0, 1) * 0.85);
     elStreak.style.opacity = String(clamp((Math.abs(S.u) - 32) / 40, 0, 1) * 0.32);   // speed streaks only when really fast
