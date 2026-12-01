@@ -277,20 +277,23 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
 
   var DIRT = false;                       // the jump map is a bright desert dirt track, the drift map is a night mountain road
   try { DIRT = localStorage.getItem("touge-map") === "jump"; } catch (e) {}
+  var TIME = "day";                       // the mountain road can be a forest morning or the old night look
+  try { TIME = localStorage.getItem("touge-time") === "night" ? "night" : "day"; } catch (e) {}
+  var FOREST = !DIRT && TIME === "day", NIGHT = !DIRT && TIME === "night", DAY = !NIGHT;
   var SURF = DIRT ? 0.82 : 1;             // dirt has less grip than asphalt
   /* ================= renderer, scene ================= */
   var renderer = new THREE.WebGLRenderer({ antialias: !coarse, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = DIRT ? 0.95 : 1.2;
+  renderer.toneMappingExposure = DIRT ? 0.95 : FOREST ? 1.0 : 1.2;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   stage.insertBefore(renderer.domElement, stage.firstChild);
-  var FOGC = DIRT ? 0xe3c08f : 0x0d1428;
+  var FOGC = DIRT ? 0xe3c08f : FOREST ? 0xa9c3bf : 0x0d1428;
   var scene = new THREE.Scene();
   scene.background = new THREE.Color(FOGC);
-  scene.fog = new THREE.FogExp2(FOGC, DIRT ? 0.0009 : 0.0019);
+  scene.fog = new THREE.FogExp2(FOGC, DIRT ? 0.0009 : FOREST ? 0.0017 : 0.0019);
   var camera = new THREE.PerspectiveCamera(64, 1, 0.3, 1600);
   var aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
@@ -339,7 +342,18 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       for (var k = 0; k < 5; k++) { g.fillStyle = "rgba(255,255,255," + (0.10 + r() * 0.12) + ")"; g.beginPath(); g.ellipse(cx + (r() - 0.5) * cw, cy + (r() - 0.5) * 10, cw * (0.3 + r() * 0.4), 6 + r() * 8, 0, 0, TAU); g.fill(); }
     }
   };
-  var skyTex = canvasTex(512, 512, DIRT ? skyDay : function (g, w, h) {
+  var skyForest = function (g, w, h) {   // clear morning: blue sky, pale haze over green hills
+    var gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, "#1f5fb5"); gr.addColorStop(0.3, "#4f93da"); gr.addColorStop(0.44, "#a9cbe6"); gr.addColorStop(0.5, "#d3e4e2");
+    gr.addColorStop(0.52, "#9db8a2"); gr.addColorStop(0.7, "#5b7a5a"); gr.addColorStop(1, "#3d5a3b");
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    var r = rng(23);
+    for (var i = 0; i < 30; i++) {
+      var cx = r() * w, cy = h * (0.1 + r() * 0.3), cw = 40 + r() * 100;
+      for (var k = 0; k < 6; k++) { g.fillStyle = "rgba(255,255,255," + (0.12 + r() * 0.14) + ")"; g.beginPath(); g.ellipse(cx + (r() - 0.5) * cw, cy + (r() - 0.5) * 10, cw * (0.3 + r() * 0.4), 5 + r() * 9, 0, 0, TAU); g.fill(); }
+    }
+  };
+  var skyTex = canvasTex(512, 512, DIRT ? skyDay : FOREST ? skyForest : function (g, w, h) {
     var gr = g.createLinearGradient(0, 0, 0, h);
     gr.addColorStop(0, "#03050d"); gr.addColorStop(0.3, "#0a1126"); gr.addColorStop(0.45, "#1b2850");
     gr.addColorStop(0.5, "#2a3a68"); gr.addColorStop(0.55, "#111a35"); gr.addColorStop(1, "#080b16");
@@ -355,7 +369,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   sky.renderOrder = -10;
   scene.add(sky);
   var moonSpr = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xd5deff, fog: false, depthWrite: false, transparent: true }));
-  moonSpr.scale.set(DIRT ? 340 : 130, DIRT ? 340 : 130, 1); if (DIRT) moonSpr.material.color.setHex(0xffe6b0);
+  moonSpr.scale.set(DAY ? 340 : 130, DAY ? 340 : 130, 1); if (DAY) moonSpr.material.color.setHex(DIRT ? 0xffe6b0 : 0xfff4d0);
   moonSpr.position.set(560, 520, -980);
   scene.add(moonSpr);
   function ridge(radius, base, amp, seed, color) {
@@ -370,7 +384,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: color, side: THREE.DoubleSide, fog: false }));
     m.frustumCulled = false; scene.add(m); return m;
   }
-  var ridges = [ridge(1180, 40, 150, 3, DIRT ? 0xb8683a : 0x0f1830), ridge(980, 20, 95, 9, DIRT ? 0x9a5530 : 0x0b1226)];
+  var ridges = [ridge(1180, 40, 150, 3, DIRT ? 0xb8683a : FOREST ? 0x58786a : 0x0f1830), ridge(980, 20, 95, 9, DIRT ? 0x9a5530 : FOREST ? 0x46665a : 0x0b1226)];
 
   /* environment map for reflections on paint and glass */
   try {
@@ -387,11 +401,11 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   } catch (e) { scene.environment = null; }
 
   /* lights */
-  scene.add(DIRT ? new THREE.HemisphereLight(0xcfe3ff, 0x9a6f48, 1.0) : new THREE.HemisphereLight(0x5a6fb0, 0x1a1f1c, 0.55));
-  var moon = DIRT ? new THREE.DirectionalLight(0xffe2b4, 2.3) : new THREE.DirectionalLight(0xaebfff, 0.8);   // the sun, or the moon
+  scene.add(DIRT ? new THREE.HemisphereLight(0xcfe3ff, 0x9a6f48, 1.0) : FOREST ? new THREE.HemisphereLight(0xd6e8ff, 0x46603a, 1.05) : new THREE.HemisphereLight(0x5a6fb0, 0x1a1f1c, 0.55));
+  var moon = DIRT ? new THREE.DirectionalLight(0xffe2b4, 2.3) : FOREST ? new THREE.DirectionalLight(0xfff0d0, 2.4) : new THREE.DirectionalLight(0xaebfff, 0.8);   // the sun, or the moon
   moon.castShadow = true;
   moon.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
-  var sc = moon.shadow.camera; sc.left = -28; sc.right = 28; sc.top = 28; sc.bottom = -28; sc.near = 1; sc.far = 260;
+  var sc = moon.shadow.camera; sc.left = -34; sc.right = 34; sc.top = 34; sc.bottom = -34; sc.near = 1; sc.far = 260;
   moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.02;
   scene.add(moon); scene.add(moon.target);
 
@@ -509,6 +523,16 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       for (var pb = 0; pb < 70; pb++) { g.fillStyle = "rgba(" + (150 + rd() * 60) + "," + (110 + rd() * 40) + "," + (80 + rd() * 30) + ",0.7)"; g.beginPath(); g.arc(rd() * w, rd() * h, 0.8 + rd() * 1.8, 0, TAU); g.fill(); }
       return;
     }
+    if (FOREST) {                         // sun-bleached asphalt with patches and a few fallen leaves
+      g.fillStyle = "#5a5d63"; g.fillRect(0, 0, w, h);
+      var rf = rng(41);
+      for (var fi = 0; fi < 10000; fi++) { var fl = 70 + rf() * 70; g.fillStyle = "rgba(" + fl + "," + fl + "," + (fl + 4) + "," + (0.15 + rf() * 0.45) + ")"; g.fillRect(rf() * w, rf() * h, 1 + rf() * 1.6, 1 + rf() * 1.6); }
+      for (var pt = 0; pt < 5; pt++) { g.fillStyle = "rgba(40,42,46,0.22)"; g.fillRect(rf() * w, rf() * h, 30 + rf() * 60, 10 + rf() * 30); }
+      g.strokeStyle = "rgba(25,25,30,0.28)"; g.lineWidth = 0.8;
+      for (var cr = 0; cr < 4; cr++) { g.beginPath(); var cx2 = rf() * w, cy2 = rf() * h; g.moveTo(cx2, cy2); for (var cs = 0; cs < 7; cs++) { cx2 += (rf() - 0.5) * 44; cy2 += (rf() - 0.3) * 32; g.lineTo(cx2, cy2); } g.stroke(); }
+      for (var lf = 0; lf < 60; lf++) { g.fillStyle = "rgba(" + (110 + rf() * 80) + "," + (80 + rf() * 50) + ",30,0.75)"; g.beginPath(); g.ellipse(rf() * w, rf() * h, 1.6, 0.9, rf() * 3, 0, TAU); g.fill(); }
+      return;
+    }
     g.fillStyle = "#3b3e47"; g.fillRect(0, 0, w, h);
     var r = rng(11);
     for (var i = 0; i < 9000; i++) {
@@ -525,6 +549,13 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
       var rs = rng(9);
       for (var si2 = 0; si2 < 7000; si2++) { var sl = 150 + rs() * 80; g.fillStyle = "rgba(" + sl + "," + (sl - 38) + "," + (sl - 96) + "," + (0.2 + rs() * 0.4) + ")"; g.fillRect(rs() * w, rs() * h, 1.5, 1.5 + rs() * 2); }
       for (var sb = 0; sb < 160; sb++) { g.fillStyle = "rgba(120,110,60,0.5)"; g.fillRect(rs() * w, rs() * h, 2, 3); }
+      return;
+    }
+    if (FOREST) {                         // forest floor: grass, moss and leaf litter
+      g.fillStyle = "#35542a"; g.fillRect(0, 0, w, h);
+      var rg = rng(17);
+      for (var gi = 0; gi < 9000; gi++) { var gc = rg(); g.fillStyle = gc < 0.5 ? "rgba(" + (50 + rg() * 40) + "," + (100 + rg() * 60) + "," + (35 + rg() * 25) + "," + (0.25 + rg() * 0.5) + ")" : gc < 0.8 ? "rgba(" + (30 + rg() * 20) + "," + (70 + rg() * 30) + ",25,0.5)" : "rgba(" + (100 + rg() * 60) + "," + (70 + rg() * 40) + ",35,0.5)"; g.fillRect(rg() * w, rg() * h, 1.4, 2.4 + rg() * 2); }
+      for (var mp = 0; mp < 24; mp++) { g.fillStyle = "rgba(70,55,30,0.35)"; g.beginPath(); g.ellipse(rg() * w, rg() * h, 8 + rg() * 14, 4 + rg() * 8, rg() * 3, 0, TAU); g.fill(); }
       return;
     }
     g.fillStyle = "#18241d"; g.fillRect(0, 0, w, h);
@@ -560,7 +591,17 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   var tp = tgeo.attributes.position;
   for (var tv = 0; tv < tp.count; tv++) tp.setY(tv, terrainH(tp.getX(tv) + tcx, tp.getZ(tv) + tcz));
   tgeo.computeVertexNormals();
-  var ground = new THREE.Mesh(tgeo, new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1, metalness: 0, envMapIntensity: 0.12 }));
+  if (FOREST) {                            // the forest floor gets darker and mossier away from the road
+    var tcol = new Float32Array(tp.count * 3);
+    for (var tvv = 0; tvv < tp.count; tvv++) {
+      var tx9 = tp.getX(tvv) + tcx, tz9 = tp.getZ(tvv) + tcz, bd9 = 1e12;
+      for (var q9 = 0; q9 < TIDX.length; q9++) { var i9 = TIDX[q9], d9 = (tx9 - PX[i9]) * (tx9 - PX[i9]) + (tz9 - PZ[i9]) * (tz9 - PZ[i9]); if (d9 < bd9) bd9 = d9; }
+      var k9 = sstep(HW + 3, HW + 34, Math.sqrt(bd9)), shade = 1 - 0.52 * k9, nz9 = 0.9 + 0.2 * Math.sin(tx9 * 0.31) * Math.cos(tz9 * 0.27);
+      tcol[tvv * 3] = shade * nz9 * 0.98; tcol[tvv * 3 + 1] = shade * nz9; tcol[tvv * 3 + 2] = shade * nz9 * 0.9;
+    }
+    tgeo.setAttribute("color", new THREE.BufferAttribute(tcol, 3));
+  }
+  var ground = new THREE.Mesh(tgeo, new THREE.MeshStandardMaterial({ map: grassTex, vertexColors: FOREST, roughness: 1, metalness: 0, envMapIntensity: 0.12 }));
   ground.position.set(tcx, 0, tcz); ground.receiveShadow = true;
   scene.add(ground);
 
@@ -616,7 +657,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     });
   }
 
-  if (!DIRT) {
+  if (NIGHT) {
   // pine trees, two stacked cones per tree
   var treeMax = coarse ? 380 : 700;
   var treesLo = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 5.2, 8), new THREE.MeshStandardMaterial({ color: 0x04140f, roughness: 1, envMapIntensity: 0.1 }), treeMax);
@@ -637,6 +678,118 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   }
   treesLo.count = treesHi.count = trunks.count = tc;
   scene.add(treesLo); scene.add(treesHi); scene.add(trunks);
+  } else if (FOREST) {                     // dense mixed forest: broadleaf trees with leafy canopies, conifers, bushes, ferns, grass, rocks and soft canopy shadows
+    var alphaTex = function (w, h, draw, rep) {
+      var c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h);
+      var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = aniso;
+      if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); }
+      return t;
+    };
+    var leafTex = alphaTex(512, 512, function (g, w, h) {            // a dense cluster of individual leaves with a lit top and shaded underside
+      var r = rng(61); g.scale(2, 2);
+      for (var i = 0; i < 2600; i++) {
+        var a = r() * TAU, rad = Math.sqrt(r()) * 118, x = 128 + Math.cos(a) * rad, y = 128 + Math.sin(a) * rad * 0.82, sh = r();
+        var gc = sh < 0.3 ? [38, 88, 32] : sh < 0.7 ? [62, 126, 42] : [102, 158, 54], lit = 0.5 + 0.72 * (1 - y / 256);
+        g.save(); g.translate(x, y); g.rotate(r() * 6.28);
+        g.fillStyle = "rgba(" + (gc[0] * lit | 0) + "," + (gc[1] * lit | 0) + "," + (gc[2] * lit | 0) + ",0.96)"; g.beginPath(); g.ellipse(0, 0, 6 + r() * 5, 2.8 + r() * 2.4, 0, 0, TAU); g.fill();
+        g.strokeStyle = "rgba(18,46,16,0.35)"; g.lineWidth = 0.7; g.beginPath(); g.moveTo(-7, 0); g.lineTo(7, 0); g.stroke(); g.restore();
+      }
+    });
+    var needleTex = alphaTex(128, 128, function (g, w, h) {          // conifer needles
+      var r = rng(62); g.fillStyle = "#1c3a20"; g.fillRect(0, 0, w, h);
+      for (var i = 0; i < 1400; i++) { var l = 30 + r() * 40; g.strokeStyle = "rgba(" + (l * 0.55 | 0) + "," + (l * 1.5 | 0) + "," + (l * 0.6 | 0) + "," + (0.3 + r() * 0.5) + ")"; g.lineWidth = 1; var x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 6, y + 5 + r() * 9); g.stroke(); }
+    }, [4, 3]);
+    var barkTex = alphaTex(64, 128, function (g, w, h) {              // bark
+      var r = rng(63); g.fillStyle = "#5a4636"; g.fillRect(0, 0, w, h);
+      for (var i = 0; i < 380; i++) { var l = 40 + r() * 70; g.fillStyle = "rgba(" + l + "," + (l * 0.8 | 0) + "," + (l * 0.62 | 0) + "," + (0.25 + r() * 0.5) + ")"; g.fillRect(r() * w, r() * h, 1 + r() * 2.2, 8 + r() * 36); }
+    }, [1, 4]);
+    var bladeTex = alphaTex(128, 128, function (g, w, h) {            // grass tuft
+      var r = rng(64);
+      for (var i = 0; i < 90; i++) { var x0 = 20 + r() * 88, tip = 18 + r() * 70, bend = (r() - 0.5) * 38; var l = 70 + r() * 80; g.strokeStyle = "rgba(" + (l * 0.55 | 0) + "," + (l * 1.2 | 0) + "," + (l * 0.35 | 0) + ",0.95)"; g.lineWidth = 1.2 + r() * 1.4; g.beginPath(); g.moveTo(x0, h); g.quadraticCurveTo(x0 + bend * 0.4, h - tip * 0.6, x0 + bend, h - tip - 20); g.stroke(); }
+    });
+    var fernTex = alphaTex(128, 128, function (g, w, h) {             // fern fronds
+      var r = rng(65);
+      for (var f = 0; f < 9; f++) { var ang = -Math.PI / 2 + (f - 4) * 0.34 + (r() - 0.5) * 0.1, len = 52 + r() * 30; g.save(); g.translate(64, h - 6); g.rotate(ang + Math.PI / 2);
+        g.strokeStyle = "rgba(48,110,40,0.95)"; g.lineWidth = 1.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -len); g.stroke();
+        for (var k = 1; k < 16; k++) { var yy = -len * k / 16, ll = 14 * (1 - k / 18); g.strokeStyle = "rgba(" + (60 + r() * 40) + "," + (130 + r() * 40) + ",46,0.9)"; g.lineWidth = 1.3; g.beginPath(); g.moveTo(0, yy); g.lineTo(-ll, yy - 4); g.moveTo(0, yy); g.lineTo(ll, yy - 4); g.stroke(); }
+        g.restore(); }
+    });
+    var cardMat = function (map) { return new THREE.MeshStandardMaterial({ map: map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.15 }); };
+    var planeG = new THREE.PlaneGeometry(1, 1);
+    var trunkG = new THREE.CylinderGeometry(0.5, 0.72, 1, 8); trunkG.translate(0, 0.5, 0);
+    var coneG = new THREE.ConeGeometry(1, 1, 12, 1, true); coneG.translate(0, 0.5, 0);
+    var fr = rng(71), dummy = new THREE.Object3D(), col = new THREE.Color();
+    var nBroad = coarse ? 320 : 720, nCon = coarse ? 420 : 940, nBush = coarse ? 520 : 1100, nGrass = coarse ? 1100 : 2600, nFern = coarse ? 420 : 900, nRock = coarse ? 90 : 220;
+    var trunkM = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ map: barkTex, roughness: 1, envMapIntensity: 0.1 }), nBroad + nCon);
+    var canopyM = new THREE.InstancedMesh(planeG, cardMat(leafTex), nBroad * 12);
+    var coneM = new THREE.InstancedMesh(coneG, new THREE.MeshStandardMaterial({ map: needleTex, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.1 }), nCon * 5);
+    var blobM = new THREE.InstancedMesh(planeG, new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), nBroad + nCon);
+    var bushM = new THREE.InstancedMesh(planeG, cardMat(leafTex), nBush * 2), grassM = new THREE.InstancedMesh(planeG, cardMat(bladeTex), nGrass * 2), fernM = new THREE.InstancedMesh(planeG, cardMat(fernTex), nFern * 2);
+    var rockM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x7c7a72, roughness: 1, flatShading: true, envMapIntensity: 0.1 }), nRock);
+    trunkM.castShadow = coneM.castShadow = rockM.castShadow = true;
+    var nTr = 0, nCan = 0, nCone = 0, nBlob = 0, nB = 0, nG = 0, nF = 0, nR = 0, att = 0, TS = [];
+    for (var tq = 0; tq < N; tq += 3) TS.push(tq);
+    function nearRoad(x, z) { var bd = 1e9; for (var q = 0; q < TS.length; q++) { var k = TS[q], d2 = (x - PX[k]) * (x - PX[k]) + (z - PZ[k]) * (z - PZ[k]); if (d2 < bd) bd = d2; } return Math.sqrt(bd); }
+    function put(mesh, idx, x, y, z, rx, ry, rz, sx, sy, sz) { dummy.position.set(x, y, z); dummy.rotation.set(rx, ry, rz); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); mesh.setMatrixAt(idx, dummy.matrix); }
+    function tint(mesh, idx, base) { col.setRGB(base * (0.82 + fr() * 0.32), base * (0.9 + fr() * 0.22), base * (0.7 + fr() * 0.3)); mesh.setColorAt(idx, col); }
+    var nb = 0, nc = 0;
+    while ((nb < nBroad || nc < nCon) && att < 60000) {               // trees across the whole area, away from the road
+      att++;
+      var tx, tz;
+      if (fr() < 0.82) { var tiC = TS[(fr() * TS.length) | 0], sdC = fr() < 0.5 ? 1 : -1, dC = HW + 6.5 + fr() * fr() * 85; tx = ex(tiC, sdC * dC); tz = ez(tiC, sdC * dC); }   // most trees stand in a dense belt along the road
+      else { tx = minX - TM + fr() * tW; tz = minZ - TM + fr() * tH; }
+      if (nearRoad(tx, tz) < HW + 6.5) continue;
+      var ty = terrainH(tx, tz), broad = fr() < 0.45;
+      if (broad && nb < nBroad) {
+        var h1 = 8 + fr() * 6, rad1 = 0.22 + fr() * 0.2;
+        put(trunkM, nTr, tx, ty - 0.2, tz, 0, fr() * 6, 0, rad1 * 2, h1 + 0.2, rad1 * 2); nTr++;
+        for (var cl = 0; cl < 4; cl++) {
+          var ca = fr() * TAU, cd = cl === 0 ? 0 : 1.2 + fr() * 1.5, cx = tx + Math.cos(ca) * cd, cz = tz + Math.sin(ca) * cd, cy = ty + h1 * (0.72 + fr() * 0.3) + cl * 0.35, sz2 = 7 + fr() * 4, ry = fr() * 3;
+          put(canopyM, nCan, cx, cy, cz, (fr() - 0.5) * 0.3, ry, 0, sz2, sz2 * 0.85, 1); tint(canopyM, nCan++, 1);
+          put(canopyM, nCan, cx, cy, cz, (fr() - 0.5) * 0.3, ry + Math.PI / 2, 0, sz2, sz2 * 0.85, 1); tint(canopyM, nCan++, 1);
+          put(canopyM, nCan, cx, cy - 0.2, cz, -Math.PI / 2, ry, 0, sz2 * 0.9, sz2 * 0.9, 1); tint(canopyM, nCan++, 0.95);
+        }
+        put(blobM, nBlob++, tx, ty + 0.06, tz, -Math.PI / 2, 0, 0, 9, 9, 1);
+        nb++;
+      } else if (!broad && nc < nCon) {
+        var hc = 14 + fr() * 12, sc2 = 1.0 + fr() * 0.8;
+        put(trunkM, nTr, tx, ty - 0.2, tz, 0, 0, 0, 0.5, hc * 0.5, 0.5); nTr++;
+        for (var ti2 = 0; ti2 < 5; ti2++) {
+          var f2 = ti2 / 5, rr = (3.1 - 2.5 * f2) * sc2, hh = hc * 0.34 * (1 - f2 * 0.2);
+          put(coneM, nCone++, tx, ty + hc * (0.14 + f2 * 0.62), tz, 0, fr() * 6, 0, rr, hh, rr);
+        }
+        put(blobM, nBlob++, tx, ty + 0.06, tz, -Math.PI / 2, 0, 0, 7.5 * sc2, 7.5 * sc2, 1);
+        nc++;
+      }
+    }
+    var nTS = TS.length;
+    for (var u = 0; u < nBush * 3 && nB < nBush; u++) {               // bushes, ferns, grass and rocks close to the road edge
+      var ti3 = TS[(fr() * nTS) | 0], sd = fr() < 0.5 ? 1 : -1, dd = HW + 1.4 + fr() * 6.5, bx = ex(ti3, sd * dd), bz = ez(ti3, sd * dd), by = terrainH(bx, bz), bs = 1.4 + fr() * 1.6, bry = fr() * 3;
+      put(bushM, nB * 2, bx, by + bs * 0.38, bz, 0, bry, 0, bs, bs * 0.85, 1); tint(bushM, nB * 2, 0.95);
+      put(bushM, nB * 2 + 1, bx, by + bs * 0.38, bz, 0, bry + Math.PI / 2, 0, bs, bs * 0.85, 1); tint(bushM, nB * 2 + 1, 0.95); nB++;
+    }
+    for (var u2 = 0; u2 < nGrass * 2 && nG < nGrass; u2++) {
+      var ti4 = TS[(fr() * nTS) | 0], sd2 = fr() < 0.5 ? 1 : -1, d4 = HW + 0.7 + fr() * 5, gx = ex(ti4, sd2 * d4), gz = ez(ti4, sd2 * d4), gy = terrainH(gx, gz), gs = 0.7 + fr() * 0.9, gr2 = fr() * 3;
+      put(grassM, nG * 2, gx, gy + gs * 0.42, gz, 0, gr2, 0, gs, gs * 0.85, 1); tint(grassM, nG * 2, 1);
+      put(grassM, nG * 2 + 1, gx, gy + gs * 0.42, gz, 0, gr2 + Math.PI / 2, 0, gs, gs * 0.85, 1); tint(grassM, nG * 2 + 1, 1); nG++;
+    }
+    for (var u3 = 0; u3 < nFern * 2 && nF < nFern; u3++) {
+      var ti5 = TS[(fr() * nTS) | 0], sd3 = fr() < 0.5 ? 1 : -1, d5 = HW + 1.6 + fr() * 9, fx = ex(ti5, sd3 * d5), fz = ez(ti5, sd3 * d5), fy = terrainH(fx, fz), fs = 0.9 + fr() * 0.9, fry = fr() * 3;
+      put(fernM, nF * 2, fx, fy + fs * 0.4, fz, 0, fry, 0, fs, fs, 1); tint(fernM, nF * 2, 1);
+      put(fernM, nF * 2 + 1, fx, fy + fs * 0.4, fz, 0, fry + Math.PI / 2, 0, fs, fs, 1); tint(fernM, nF * 2 + 1, 1); nF++;
+    }
+    for (var u4 = 0; u4 < nRock * 3 && nR < nRock; u4++) {
+      var ti6 = TS[(fr() * nTS) | 0], sd4 = fr() < 0.5 ? 1 : -1, d6 = HW + 1.2 + fr() * 12, rx2 = ex(ti6, sd4 * d6), rz2 = ez(ti6, sd4 * d6), ry2 = terrainH(rx2, rz2), rs = 0.35 + fr() * 1.3;
+      put(rockM, nR++, rx2, ry2 + rs * 0.25, rz2, fr() * 3, fr() * 6, fr() * 3, rs * (0.9 + fr() * 0.7), rs * (0.5 + fr() * 0.4), rs * (0.9 + fr() * 0.7));
+    }
+    var shaftTex = alphaTex(32, 256, function (g, w, h) { var gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, "rgba(255,240,200,0)"); gr.addColorStop(0.5, "rgba(255,240,200,0.9)"); gr.addColorStop(1, "rgba(255,240,200,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); var gv = g.createLinearGradient(0, 0, 0, h); gv.addColorStop(0, "rgba(0,0,0,0)"); gv.addColorStop(0.15, "rgba(0,0,0,1)"); gv.addColorStop(0.85, "rgba(0,0,0,1)"); gv.addColorStop(1, "rgba(0,0,0,0)"); g.globalCompositeOperation = "destination-in"; g.fillStyle = gv; g.fillRect(0, 0, w, h); });
+    var shaftM = new THREE.Mesh(planeG, new THREE.MeshBasicMaterial({ map: shaftTex, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    for (var sq = 0; sq < 46; sq++) {                                  // soft beams of sunlight between the trunks
+      var tiS = TS[(fr() * TS.length) | 0], sdS = fr() < 0.5 ? 1 : -1, dS = HW + 3 + fr() * 10, sm = shaftM.clone(); sm.material = shaftM.material;
+      sm.position.set(ex(tiS, sdS * dS), Y[tiS] + 8, ez(tiS, sdS * dS)); sm.rotation.set(0.35, fr() * 3, 0.5); sm.scale.set(2.2 + fr() * 2.5, 22 + fr() * 10, 1); scene.add(sm);
+    }
+    trunkM.count = nTr; canopyM.count = nCan; coneM.count = nCone; blobM.count = nBlob; bushM.count = nB * 2; grassM.count = nG * 2; fernM.count = nF * 2; rockM.count = nR;
+    [trunkM, canopyM, coneM, blobM, bushM, grassM, fernM, rockM].forEach(function (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.frustumCulled = false; scene.add(m); });
   } else {                                 // boulders and cacti
     var rockMax = coarse ? 260 : 520, cactMax = coarse ? 110 : 240;
     var rocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xa4663a, roughness: 1, flatShading: true, envMapIntensity: 0.1 }), rockMax);
@@ -667,7 +820,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   var postGeo = new THREE.CylinderGeometry(0.1, 0.14, 7, 8), postMat = new THREE.MeshStandardMaterial({ color: 0x3a3f52, metalness: 0.6, roughness: 0.5 });
   var headGeo = new THREE.BoxGeometry(0.5, 0.12, 0.9), headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc070).multiplyScalar(2) });
   var glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffa640, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-  for (var li = lampStep, lc = 0; li < (DIRT ? 0 : N); li += lampStep, lc++) {
+  for (var li = lampStep, lc = 0; li < (DAY ? 0 : N); li += lampStep, lc++) {
     var side = lc % 2 === 0 ? 1 : -1;
     var bx = ex(li, side * (HW + 3)), bz = ez(li, side * (HW + 3)), hx = ex(li, side * (HW + 0.9)), hz = ez(li, side * (HW + 0.9));
     var pst = new THREE.Mesh(postGeo, postMat); pst.position.set(bx, 3.5 + Y[li], bz); pst.castShadow = true; scene.add(pst);
@@ -678,7 +831,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     LAMPS.push({ x: hx, z: hz, y: Y[li] });
   }
   var lampLights = [];
-  for (var ll = 0; ll < (DIRT ? 0 : 4); ll++) { var pl = new THREE.PointLight(0xffb070, 1.0, 58, 1.7); pl.position.set(0, 7, 0); scene.add(pl); lampLights.push(pl); }
+  for (var ll = 0; ll < (DAY ? 0 : 4); ll++) { var pl = new THREE.PointLight(0xffb070, 1.0, 58, 1.7); pl.position.set(0, 7, 0); scene.add(pl); lampLights.push(pl); }
   function updateLampLights(x, z) {
     var pick = [], used = {};
     for (var n = 0; n < lampLights.length; n++) {
@@ -1128,7 +1281,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
   var headlight = new THREE.SpotLight(0xfff0d0, 2.2, 120, 0.5, 0.55, 1.2);
   var headTarget = new THREE.Object3D();
   scene.add(headlight); scene.add(headTarget); headlight.target = headTarget;
-  if (DIRT) headlight.intensity = 0;
+  if (DAY) headlight.intensity = 0;
 
   function setPaint(i) {
     cur.paintIdx = i % cur.paints.length;
@@ -2483,7 +2636,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist")); if (isFinite(_
     headlight.position.set(S.x + Math.sin(S.h) * 1.9, S.y + 0.9, S.z + Math.cos(S.h) * 1.9);
     headTarget.position.set(S.x + Math.sin(S.h) * 34, S.y - 34 * Math.tan(Math.atan(S.slope)) * 0.5, S.z + Math.cos(S.h) * 34);
     moon.position.set(S.x + 70, S.y + 130, S.z - 50); moon.target.position.set(S.x, S.y, S.z);
-    sky.position.copy(camera.position); moonSpr.position.set(camera.position.x + (DIRT ? 760 : 560), camera.position.y + (DIRT ? 330 : 520), camera.position.z - 980);
+    sky.position.copy(camera.position); moonSpr.position.set(camera.position.x + (DAY ? 760 : 560), camera.position.y + (DIRT ? 330 : FOREST ? 380 : 520), camera.position.z - 980);
     ridges.forEach(function (r) { r.position.set(camera.position.x, camera.position.y - 20, camera.position.z); });
 
     var fx = Math.sin(S.h), fz = Math.cos(S.h), lx = Math.cos(S.h), lz = -Math.sin(S.h);
