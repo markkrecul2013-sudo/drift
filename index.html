@@ -257,7 +257,7 @@ var DRIFT = {
   EndAngle: 8,                 // drift ends when the angle stays under this for EndAngleTime
   EndAngleTime: 0.35,
   NormalRearGrip: 1.0,         // multiplier on the rear tyre grip normally
-  RearGripDuringDrift: 0.62,   // multiplier on the rear tyre grip while drifting (front grip stays high)
+  RearGripDuringDrift: 0.74,   // multiplier on the rear tyre grip while drifting (front grip stays high)
   FrontGripBoost: 0.14,        // a little extra front grip in a drift so steering keeps working
   GripEntryTime: 0.16,         // how fast the rear lets go when a drift starts (smooth kick instead of a snap)
   GripRecoveryTime: 0.45,      // how long the rear grip takes to come back when the drift ends
@@ -266,7 +266,11 @@ var DRIFT = {
   CountersteerStrength: 1.0,   // how hard the assist counter-steers
   DriftSpeedRetention: 1.0,    // 0..1 how much speed the drift keeps (the assist adds a little push)
   SlideMomentum: 0.8,          // 0..1 how freely the car keeps flowing in its drift direction
-  FlickKick: 1.1,              // extra swing when you flick from a left drift to a right drift
+  AutoPowerOver: false,        // true = full gas on a hard turn starts a drift by itself. Off: drifts start only with the drift button (Shift/E), handbrake, brake-tap or clutch kick (X)
+  FlickKick: 2.2,              // yaw swing (rad/s) when you flick from a left drift to a right drift (or back)
+  FlipTime: 0.9,               // how long the car is helped across during a direction change (seconds)
+  FlipTorque: 6.0,             // extra yaw push (rad/s^2) while switching direction
+  FlipGripLoss: 0.35,          // the rear lets go a bit more while switching so the car swings through
   HoldTimeMin: 0.1,            // after you let go of the steering the angle fades over this long (assist 0) ...
   HoldTimeMax: 1.0,            // ... and this long (assist 1)
   BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
@@ -2119,7 +2123,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       else if (S.tapWin > 0 && aS > DR.BrakeTapSteer) req = true;                 // b) brake tap, then turn sharply
       else if (inp.dbtn && aS > 0.15) req = true;                                 // c) dedicated drift button
       else if (inp.gas && aBeta > 0.2 && aS > 0.15) req = true;                   // already sliding on the throttle: keep it a drift
-      else if (S.thr > 0.7 && aS > 0.8 && u > 11 && u < 40 && S.gear <= 4) req = true;   // power-over on a hard turn
+      else if ((S.ck || 0) > 0 && aS > 0.3) req = true;                           // d) clutch kick (X) while turning
+      else if (DR.AutoPowerOver && S.thr > 0.7 && aS > 0.8 && u > 11 && u < 40 && S.gear <= 4) req = true;   // power-over on a hard turn (off by default: drifts only start when you ask)
     }
     // donuts: low speed + gas + full lock + drift button/handbrake = spin the rear round the front
     S.sinceDrift = S.driftOn ? 0 : (S.sinceDrift === undefined ? 9 : S.sinceDrift + dt);
@@ -2127,6 +2132,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     S.dn = clamp((S.dn || 0) + clamp((donut ? 1 : 0) - (S.dn || 0), -dt / 0.35, dt / 0.2), 0, 1);
     if (donut) S.r += (S.steer > 0 ? 1 : -1) * DR.DonutYaw * dt * (1 - Math.min(1, Math.abs(S.r) / 3.8));
     var wasOn = !!S.driftOn;
+    if ((S.flipT || 0) > 0) { S.flipT -= dt; S.r += S.driftDir * DR.FlipTorque * dt * clamp(S.flipT / DR.FlipTime, 0, 1); }     // while you switch direction the car is helped across
     S.lowT = wasOn && aBeta < DR.EndAngle * 0.01745 ? (S.lowT || 0) + dt : 0;                      // angle too small for too long
     S.noSteerT = wasOn && !btn && aS < 0.12 ? (S.noSteerT || 0) + dt : 0;                          // button released and wheel straight
     var holdTime = DR.HoldTimeMin + (DR.HoldTimeMax - DR.HoldTimeMin) * asst;
@@ -2134,7 +2140,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     S.driftOn = driftOn; S.driftLatch = driftOn; S.driftBeta = beta;
     if (driftOn && aS > 0.15) {
       var ndir = S.steer > 0 ? 1 : -1;
-      if (wasOn && S.driftDir && ndir !== S.driftDir) S.r += ndir * DR.FlickKick * (0.4 + 0.6 * asst) * 1.0;     // the flick: swing the car across to the other side
+      if (wasOn && S.driftDir && ndir !== S.driftDir && Math.abs(beta) > 0.2) { S.r += ndir * DR.FlickKick; S.flipT = DR.FlipTime; }     // the flick: swing the car across to the other side
       S.driftDir = ndir;
     }
     if (!S.driftDir) S.driftDir = S.steer >= 0 ? 1 : -1;
@@ -2157,6 +2163,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       var dPlayer = clamp(S.steer * dmax, -0.8, 0.8);
       var wA = Math.min(Math.sqrt(asst), 0.84);                                                         // how much of the steering the assist owns
       if (aBeta > maxA) wA = Math.max(wA, asst * clamp(0.6 + (aBeta - maxA) / 0.15, 0, 1));   // outside the target range the assist takes over
+      if ((S.flipT || 0) > 0) wA *= 1 - 0.85 * clamp(S.flipT / (DR.FlipTime * 0.6), 0, 1);               // switching direction: the steering is yours
       S.delta = dPlayer + (dAssist - dPlayer) * wA;                                    // 0 = you steer, 1 = full assist
     } else {
       var assist = u > 3 ? clamp(Math.atan2(v + A * S.r, u) * ASSIST * (1 + 1.3 * Math.abs(S.steer)), -0.5, 0.5) : 0;
@@ -2235,6 +2242,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     rearK += (1 - rearK) * clamp((12 - spTot) / 6, 0, 0.6) * dgS;                                       // slow and sideways: the rear grips more so the car does not spin
     rearK += (DR.NormalRearGrip - rearK) * clamp((aBeta - DR.MaxDriftAngle * 0.01745) / 0.35, 0, 1) * (0.3 + 0.7 * asst);   // past the max angle the rear hooks up again
     rearK += (1 - rearK) * Math.min(1, (S.gOver || 0) * 0.9);                                         // spin guard: rear grips again
+    rearK *= 1 - DR.FlipGripLoss * clamp((S.flipT || 0) / DR.FlipTime, 0, 1);
     var maxR = MUR * tgR * DR.RearGrip * COND * latLR * WET * SURFDYN * dfk * Fzr0 * Math.pow(Fzr / Fzr0, DR.LoadSensitivity) * rearK;
     var Fxr = Fdrive * (1 - DRVF) - sat(u / 0.8) * Math.min(brkOut * BRK * (1 - BIAS), 0.97 * maxR, stopLim);
     S.wheelspin = Math.max(0, Math.abs(Fxr) / maxR - 1);
