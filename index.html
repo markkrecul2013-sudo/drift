@@ -188,7 +188,7 @@
     <div class="mainpanel">
       <div class="eyebrow" id="mapEyebrow">Night downhill</div>
       <h1>Touge Drift</h1>
-      <p class="tagline" id="mapTag">2.3 km of mountain road and six hairpins. Hold the angle, bank the points.</p>
+      <p class="tagline" id="mapTag">6.5 km of mountain road: twelve hairpins joined by long, sweeping curves. Hold the angle, bank the points.</p>
       <div class="label">Map</div>
       <div class="maprow" id="mapRow"></div>
       <div id="timeWrap" hidden><div class="label">Time of day</div><div class="moderow" id="timeRow"></div></div>
@@ -481,7 +481,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   var MAPS = {
     cougar: { name: "Cougar Circuit", eyebrow: "Free roam circuit", tag: "A real winding drift circuit with barriers, gravel traps and hills. No lap, just drift.", info: "winding circuit · day" },
     drifttrack: { name: "Drift Race Track", eyebrow: "Free roam circuit", tag: "A wide drift circuit with a big open paddock. Chain drifts for points.", info: "wide circuit + paddock" },
-    touge: { name: "Touge Downhill", eyebrow: "Night downhill", tag: "2.3 km of mountain road and six hairpins. Hold the angle, bank the points.", info: "2.3 km · 6 hairpins · 177 m drop" },
+    touge: { name: "Touge Downhill", eyebrow: "Night downhill", tag: "6.5 km of mountain road: twelve hairpins joined by long, sweeping curves. Hold the angle, bank the points.", info: "6.5 km · 12 hairpins · long sweepers" },
     jump:  { name: "Sky Jump Park", eyebrow: "Desert dirt track", tag: "A bright desert dirt track: seven jumps, whoops, a double and a mega ramp. Hit the boost pads and fly.", info: "2.4 km dirt · 7 jumps · day" }
   };
   var MAPID = MAPKEY;
@@ -508,18 +508,18 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       list.push([a[0] + dx * t + nx * off, a[1] + dz * t + nz * off]);
     }
   }
-  for (var wk = 0; wk < (MAPID === "jump" || FREE ? 0 : 3); wk++) {
-    var z0 = 172 * wk;
-    // two long diagonal runs joined by two hairpins of about 30 m radius
+  var KREP = 6, RUNX = 200, BENDA = 22;                                // a long track: six double-hairpin loops, very long straights that wind in wide sweeping curves
+  for (var wk = 0; wk < (MAPID === "jump" || FREE ? 0 : KREP); wk++) {
+    var z0 = 172 * wk, dX = RUNX;
     WP.push([75, z0 + 10]);
-    bendRun(WP, [75, z0 + 10], [240, z0 + 28], 10 * (wk % 2 ? -1 : 1), 14);          // the straights wind in gentle S-bends instead of running dead straight
-    WP.push([240, z0 + 28],
-            [262, z0 + 31], [283, z0 + 40], [292, z0 + 61], [283, z0 + 82], [262, z0 + 91]);
-    bendRun(WP, [262, z0 + 91], [75, z0 + 116], 10 * (wk % 2 ? 1 : -1), 15);
+    bendRun(WP, [75, z0 + 10], [240 + dX, z0 + 28], BENDA * (wk % 2 ? -1 : 1), Math.round(14 * (165 + dX) / 165));          // long sweeping curves
+    WP.push([240 + dX, z0 + 28],
+            [262 + dX, z0 + 31], [283 + dX, z0 + 40], [292 + dX, z0 + 61], [283 + dX, z0 + 82], [262 + dX, z0 + 91]);
+    bendRun(WP, [262 + dX, z0 + 91], [75, z0 + 116], BENDA * (wk % 2 ? 1 : -1), Math.round(15 * (187 + dX) / 187));
     WP.push([75, z0 + 116],
             [40, z0 + 118], [19, z0 + 127], [10, z0 + 148], [19, z0 + 169], [40, z0 + 178]);
   }
-  if (MAPID !== "jump" && !FREE) WP.push([120, 536], [200, 552], [280, 566]);
+  if (MAPID !== "jump" && !FREE) WP.push([120, 172 * KREP + 20], [200, 172 * KREP + 36], [280, 172 * KREP + 50]);
   var curve = new THREE.CatmullRomCurve3(WP.map(function (q) { return new THREE.Vector3(q[0], 0, q[1]); }), false, "centripetal");
   var trackLen = curve.getLength();
   var N = Math.round(trackLen / 1.3), SP = trackLen / (N - 1);
@@ -800,7 +800,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     var trunkG = new THREE.CylinderGeometry(0.5, 0.72, 1, 8); trunkG.translate(0, 0.5, 0);
     var coneG = new THREE.ConeGeometry(1, 1, 12, 1, true); coneG.translate(0, 0.5, 0);
     var fr = rng(71), dummy = new THREE.Object3D(), col = new THREE.Color();
-    var nBroad = coarse ? 320 : 720, nCon = coarse ? 420 : 940, nBush = coarse ? 520 : 1100, nGrass = coarse ? 1100 : 2600, nFern = coarse ? 420 : 900, nRock = coarse ? 90 : 220;
+    var LF = clamp(N / 1700, 1, coarse ? 1.6 : 2.4);     // a longer road gets more trees along it
+    var nBroad = Math.round((coarse ? 320 : 720) * LF), nCon = Math.round((coarse ? 420 : 940) * LF), nBush = Math.round((coarse ? 520 : 1100) * LF), nGrass = Math.round((coarse ? 1100 : 2600) * LF), nFern = Math.round((coarse ? 420 : 900) * LF), nRock = Math.round((coarse ? 90 : 220) * LF);
     var trunkM = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ map: barkTex, roughness: 1, envMapIntensity: 0.1 }), nBroad + nCon);
     var canopyM = new THREE.InstancedMesh(planeG, cardMat(leafTex), nBroad * 12);
     var coneM = new THREE.InstancedMesh(coneG, new THREE.MeshStandardMaterial({ map: needleTex, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.1 }), nCon * 5);
