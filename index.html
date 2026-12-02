@@ -2600,11 +2600,16 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   /* ================= input ================= */
   function kd(a, b) { return keys[a] || keys[b] ? 1 : 0; }
   var lastRumble = 0;
+  var dirPrev = { l: false, r: false, last: 0 };
   function readInput() {
     inp.gas = kd("KeyW", "ArrowUp") || touch.gas;
     inp.brake = kd("KeyS", "ArrowDown") || touch.brake;
     inp.left = kd("KeyA", "ArrowLeft") || touch.left;
     inp.right = kd("KeyD", "ArrowRight") || touch.right;
+    var rawL = inp.left === true || inp.left === 1, rawR = inp.right === true || inp.right === 1;
+    if (rawL && !dirPrev.l) dirPrev.last = 1; if (rawR && !dirPrev.r) dirPrev.last = -1;                 // pressing the other way while still holding the first key: the newest key wins, so you can flick from left to right without lifting the left key first
+    dirPrev.l = rawL; dirPrev.r = rawR;
+    if (rawL && rawR) { if (dirPrev.last > 0) inp.right = 0; else inp.left = 0; }
     inp.hand = kd("Space") || touch.hand;                     // handbrake
     inp.dbtn = kd("ShiftLeft", "ShiftRight") || keys.KeyE || keys.KeyX || touch.dbtn ? 1 : 0;   // dedicated drift button
     inp.rev = keys.KeyH ? 1 : 0;
