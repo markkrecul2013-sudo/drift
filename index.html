@@ -27,6 +27,14 @@
   #prog { position: absolute; left: 12px; top: 268px; width: 112px; text-align: center; font: 700 12px/1.3 Rajdhani, system-ui, sans-serif; letter-spacing: 0.08em; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.8); pointer-events: none; z-index: 3; }
   .menu #mm, .menu #prog { display: none; }
   @media (max-width: 520px) { #mm { top: 120px; width: 84px; height: 84px; } #prog { top: 208px; width: 84px; } }
+  body.garageOn #start { background: none; pointer-events: auto; cursor: grab; }
+  body.garageOn #start .mainpanel, body.garageOn #start .carstrip { visibility: hidden; }
+  body.garageOn #tools, body.garageOn #pads, body.garageOn #speedBox, body.garageOn #lapBox, body.garageOn #scoreBox, body.garageOn #sd, body.garageOn #mm, body.garageOn #prog { display: none !important; }
+  #garBar { position: absolute; left: 18px; bottom: 18px; display: none; gap: 8px; z-index: 5; flex-wrap: wrap; max-width: calc(100% - 520px); }
+  body.garageOn #garBar { display: flex; }
+  #garBar button { font: inherit; font-weight: 700; font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; color: #eef1f8; background: rgba(14,17,28,0.82); border: 1px solid rgba(255,255,255,0.22); border-radius: 999px; padding: 9px 15px; cursor: pointer; }
+  #garBar button:hover, #garBar button.on { background: #ff8a1f; color: #1a1100; border-color: #ff8a1f; }
+  @media (max-width: 760px) { #garBar { top: 12px; bottom: auto; left: 12px; max-width: calc(100% - 24px); } }
   #sd { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; font-family: Rajdhani, system-ui, sans-serif; font-style: italic; font-weight: 700; z-index: 4; }
   #sdScore { font-size: clamp(44px, 9vw, 78px); line-height: 1; letter-spacing: 0.02em; color: #ffc93c; -webkit-text-stroke: 2px #6a3b00; paint-order: stroke fill; text-shadow: 0 3px 0 #7a4300, 0 6px 14px rgba(0,0,0,0.45); font-variant-numeric: tabular-nums; }
   #sdScore.hot { color: #ff9a1f; }
@@ -153,6 +161,7 @@
     <div id="bestLap">Best –</div>
     <div id="delta"></div>
   </div>
+  <div id="garBar"><button data-v="front">Front</button><button data-v="side">Side</button><button data-v="rear">Rear</button><button data-v="wheel">Wheel</button><button data-v="spin" class="on">Auto spin</button></div>
   <canvas id="mm" width="150" height="150"></canvas><div id="prog"></div>
   <div id="tools">
     <button class="tool" id="resetBtn" type="button">Reset (R)</button>
@@ -212,7 +221,7 @@
       <div class="label">Drift scoring mode</div>
       <div class="moderow" id="modeRow"></div>
       <button id="go" type="button" disabled>Loading…</button>
-      <button id="tuneMenuBtn" type="button" class="tool" style="width:100%;margin-top:8px;padding:12px;font-size:15px">Tune this car (U)</button>
+      <button id="tuneMenuBtn" type="button" class="tool" style="width:100%;margin-top:8px;padding:12px;font-size:15px">Garage: tune and customise (U)</button>
       <details class="help">
         <summary>Controls</summary>
         <div class="keys">
@@ -1327,7 +1336,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     group.scale.setScalar(gd.scale); group.visible = false; scene.add(group);
     var dummy = { color: { setHex: function () {} } };
     var paints = gd.paints.length && paintMat ? gd.paints.map(function (q) { return { name: q[0], body: q[1], accent: 0 }; }) : [{ name: "Original livery", body: 0, accent: 0 }];
-    var entry = { group: group, bodyG: bodyG, wheels: wheels, tailMat: tailCtl, bodyMat: gd.paints.length && paintMat ? paintMat : dummy, accentMat: dummy, paints: paints, paintIdx: 0,
+    var entry = { bb: bb.clone(), group: group, bodyG: bodyG, wheels: wheels, tailMat: tailCtl, bodyMat: gd.paints.length && paintMat ? paintMat : dummy, accentMat: dummy, paints: paints, paintIdx: 0,
       ab: ex.A && ex.B ? { A: ex.A * gd.scale, B: ex.B * gd.scale } : null };
     return entry;
   }
@@ -1375,7 +1384,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     var ph = Object.assign({}, d.phys); if (entry.ab) { ph.A = entry.ab.A; ph.B = entry.ab.B; }
     entry.phys = ph; entry.group.visible = false;
     LOADED[id] = entry; d.loading = false;
-    attachDriver(entry);
+    attachDriver(entry); try { applyLook(entry); } catch (e) {}
     d.queue.splice(0).forEach(function (f) { f(entry); });
   }
   /* ================= driver: an F1-style driver (Bell HP77 helmet) sits in every car ================= */
@@ -2000,6 +2009,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     REVLIM = f.revLim; SHIFT_T = f.shiftTime; BIAS = f.bias;
     TB.gain = f.turbo.gain; TB.lag = f.turbo.lag; TB.kind = f.turbo.kind; TB.lvl = f.fx.turboLvl; TB.antilag = f.fx.ecu >= 3 && f.fx.turboLvl >= 1 && f.turbo.kind === "turbo";
     NOS.max = f.nos.tank; NOS.pow = f.nos.pow; NOS.rech = f.nos.recharge; NOS.tank = Math.min(NOS.max, Math.max(NOS.tank, NOS.max * 0.5));
+    updateAero(f);
     TUNEV.rollK = f.rollK; TUNEV.bodyY = f.bodyY; TUNEV.camF = f.camF; TUNEV.camR = f.camR; TUNEV.damp = f.damp; TUNEV.stiff = f.stiff;
     FXT.flame = f.fx.exh; FXT.ecu = f.fx.ecu; FXT.aggr = f.fx.aggr; FXT.loud = f.fx.loud; FXT.color = f.fx.color;
     FXT.size = 1.0 + 0.14 * f.fx.exh + 0.06 * f.fx.ecu;
@@ -2552,6 +2562,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   function updateAudio() {
     if (!AU) return;
     var t = AU.ctx.currentTime, f = S.rpm / 60 * 3, thr = Math.max(S.thr, S.revAmt || 0);
+    AU.engSt.on = (GAR.on && GAR.revT <= 0) ? 0 : 1;
     AU.engSt.rpm = S.rpm; AU.engSt.thr = thr; AU.engSt.max = Math.max(5000, REVLIM); AU.engSt.prof = engProf((cur && cur.id) || "supra");
     AU.lfoG.gain.setTargetAtTime(0, t, 0.05);
     // turbo / supercharger sound comes from the tune: whistle follows the spooled boost, blow-off valve when you lift
@@ -2735,7 +2746,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   (function () {                           // swipe left or right on the menu to change car
     var x0 = null;
     startEl.addEventListener("pointerdown", function (e) { x0 = e.target.closest("button, summary, details") ? null : e.clientX; });
-    startEl.addEventListener("pointerup", function (e) { if (x0 !== null && Math.abs(e.clientX - x0) > 60) showCar(menuIdx + (e.clientX < x0 ? 1 : -1)); x0 = null; });
+    startEl.addEventListener("pointerup", function (e) { if (GAR.on) return; if (x0 !== null && Math.abs(e.clientX - x0) > 60) showCar(menuIdx + (e.clientX < x0 ? 1 : -1)); x0 = null; });
   })();
   function begin() { if (G.running || !menuReady) return; G.running = true; startEl.hidden = true; G.lapT = 0; initAudio(); }
   var camMode = 0;
@@ -2833,7 +2844,15 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       apply: applyTune,                                        // called when the tuning menu closes: no respawn needed
       pause: function () { tunePaused = G.running && !G.paused; if (tunePaused) G.paused = true; },
       resume: function () { if (tunePaused) G.paused = false; tunePaused = false; },
-      toast: toast
+      toast: toast,
+      enter: garageEnter, leave: garageLeave, fx: garageFx,
+      look: {
+        get: function (id) { return lookOf(id); },
+        set: function (id, key, val) { lookOf(id)[key] = val; saveLooks(); if (cur) applyLook(cur); },
+        paints: function () { return (cur && cur.paints) || []; },
+        paintIdx: function () { return cur ? cur.paintIdx : 0; },
+        setPaint: function (i) { setPaint(i); }
+      }
     });
     document.getElementById("tuneBtn").addEventListener("click", function () { TUNE.open(); });
     document.getElementById("tuneMenuBtn").addEventListener("click", function () { TUNE.open(); });
@@ -2897,6 +2916,198 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     elStreak.style.opacity = String(clamp((Math.abs(S.u) - 32) / 40, 0, 1) * 0.32);   // speed streaks only when really fast
   }
 
+  /* ================= garage: looks (rims, underglow, tint), aero kit, live preview ================= */
+  var LOOKS = {}; try { LOOKS = JSON.parse(localStorage.getItem("touge-look-v1") || "{}") || {}; } catch (e) { LOOKS = {}; }
+  function lookOf(id) { return LOOKS[id] || (LOOKS[id] = { rim: null, glow: null, tint: 0 }); }
+  function saveLooks() { try { localStorage.setItem("touge-look-v1", JSON.stringify(LOOKS)); } catch (e) {} }
+  var glowTex = null;
+  function makeGlowTex() {
+    var cv = document.createElement("canvas"); cv.width = 128; cv.height = 256; var g = cv.getContext("2d");
+    g.fillStyle = "#000"; g.fillRect(0, 0, 128, 256); g.shadowColor = "#fff"; g.shadowBlur = 30; g.fillStyle = "#fff";
+    g.beginPath(); if (g.roundRect) g.roundRect(34, 52, 60, 152, 22); else g.rect(34, 52, 60, 152); g.fill();
+    var t = new THREE.CanvasTexture(cv); return t;
+  }
+  function prepLook(entry) {
+    if (entry.look) return entry.look;
+    var L = entry.look = { rim: [], glass: [], glow: null }, seen = {};
+    (entry.wheels || []).forEach(function (w) {
+      w.spin.traverse(function (o) {
+        if (!o.isMesh) return;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (m) {
+          if (!m || !m.color || seen[m.uuid]) return; seen[m.uuid] = 1;
+          var lum = 0.3 * m.color.r + 0.59 * m.color.g + 0.11 * m.color.b, role = (m.userData && m.userData.role) || "";
+          if (role !== "Tire" && (lum > 0.2 || (m.metalness > 0.6 && lum > 0.1))) L.rim.push({ m: m, c: m.color.clone(), map: m.map });
+        });
+      });
+    });
+    entry.bodyG.traverse(function (o) {
+      if (!o.isMesh || !o.material) return; var m = o.material;
+      if (m.userData && m.userData.role === "Glass" && !seen[m.uuid]) { seen[m.uuid] = 1; L.glass.push({ m: m, c: m.color.clone(), op: m.opacity, tr: m.transparent }); }
+    });
+    if (!entry.bb) {                                              // cars that were not built from a model file: measure them at the origin
+      var g0 = entry.group, p0 = g0.position.clone(), r0 = g0.rotation.clone(), s0 = g0.scale.clone();
+      g0.position.set(0, 0, 0); g0.rotation.set(0, 0, 0); g0.scale.set(1, 1, 1); g0.updateMatrixWorld(true);
+      entry.bb = new THREE.Box3().setFromObject(g0);
+      g0.position.copy(p0); g0.rotation.copy(r0); g0.scale.copy(s0); g0.updateMatrixWorld(true);
+    }
+    var bb = entry.bb;
+    if (bb) {
+      if (!glowTex) glowTex = makeGlowTex();
+      var gw = (bb.max.x - bb.min.x) * 1.35, gl = (bb.max.z - bb.min.z) * 1.12;
+      var plane = new THREE.Mesh(new THREE.PlaneGeometry(gw, gl), new THREE.MeshBasicMaterial({ map: glowTex, color: 0x28d7ff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      plane.rotation.x = -Math.PI / 2; plane.position.set(0, 0.05, (bb.max.z + bb.min.z) / 2); plane.visible = false; plane.renderOrder = 3;
+      entry.group.add(plane); L.glow = plane;
+    }
+    return L;
+  }
+  function applyLook(entry) {
+    if (!entry || !entry.id) return; var L = prepLook(entry), st = lookOf(entry.id);
+    L.rim.forEach(function (r) { if (st.rim === null) { r.m.color.copy(r.c); r.m.map = r.map; } else { r.m.color.setHex(st.rim); r.m.map = null; } r.m.needsUpdate = true; });
+    L.glass.forEach(function (g) { g.m.color.copy(g.c).multiplyScalar(1 - 0.88 * st.tint); g.m.transparent = true; g.m.opacity = g.op + (1 - g.op) * st.tint * 0.85; g.m.needsUpdate = true; });
+    if (L.glow) { L.glow.visible = st.glow !== null; if (st.glow !== null) L.glow.material.color.setHex(st.glow); }
+  }
+  var aeroMat = null;
+  function updateAero(f) {                                      // a front splitter that grows with the front downforce slider
+    if (!cur || !cur.bb || !f || !f.v) return;
+    var cfg = window.TUNE && TUNE.cfg.CARS[cur.id]; if (!cfg || !cfg.wing) { if (cur.aero) cur.aero.visible = false; return; }
+    var dfF = f.v.dfF === undefined ? 0.5 : f.v.dfF, bb = cur.bb;
+    if (!cur.aero) {
+      aeroMat = aeroMat || new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.45, metalness: 0.3 });
+      var m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.03, 1), aeroMat); m.castShadow = true; cur.bodyG.add(m); cur.aero = m;
+    }
+    var len = 0.04 + 0.34 * Math.max(0, dfF - 0.35), w = (bb.max.x - bb.min.x) * 0.84;
+    cur.aero.visible = dfF > 0.4; cur.aero.scale.set(w, 1, len);
+    cur.aero.position.set(0, bb.min.y + 0.1, bb.max.z - 0.28 + len * 0.55);
+  }
+  /* ---- garage showroom: orbit camera, preview rev and flames ---- */
+  var GAR = { on: false, rel: 0.5, dist: 10, h: 1.5, look: 0.65, lf: 0, fov: 36, t: { rel: 0.5, dist: 10, h: 1.7, look: 0.65, lf: 0, fov: 36 }, spin: true, drag: false, x0: 0, y0: 0, revT: 0, flameQ: 0, flameT: 0 };
+  var GVIEW = { front: { rel: 0.55, dist: 9.4, h: 1.25, look: 0.6, lf: 0, fov: 34 }, side: { rel: Math.PI / 2, dist: 10.8, h: 0.85, look: 0.55, lf: 0, fov: 34 }, rear: { rel: Math.PI - 0.5, dist: 9.4, h: 1.25, look: 0.6, lf: 0, fov: 34 }, wheel: { rel: 1.05, dist: 3.4, h: 0.5, look: 0.38, lf: 1.3, fov: 38 } };
+  function garView(name) {
+    var bar = document.getElementById("garBar");
+    [].forEach.call(bar.querySelectorAll("button"), function (b) { b.classList.toggle("on", b.dataset.v === name || (name === "spin" && b.dataset.v === "spin")); });
+    if (name === "spin") { GAR.spin = true; return; }
+    GAR.spin = false; var v = GVIEW[name]; for (var k in v) GAR.t[k] = v[k];
+    if (name === "wheel" && cur && cur.bb) { GAR.t.lf = Math.max(0.9, (cur.bb.max.z - 0.95) * (cur.group.scale.x || 1)); }
+  }
+  (function () {
+    var bar = document.getElementById("garBar");
+    [].forEach.call(bar.querySelectorAll("button"), function (b) { b.addEventListener("click", function () { garView(b.dataset.v); }); });
+    startEl.addEventListener("pointerdown", function (e) { if (!GAR.on || e.target.closest("button")) return; GAR.drag = true; GAR.x0 = e.clientX; GAR.y0 = e.clientY; GAR.spin = false; bar.querySelectorAll("button.on").forEach(function (b) { b.classList.remove("on"); }); try { startEl.setPointerCapture(e.pointerId); } catch (er) {} });
+    startEl.addEventListener("pointermove", function (e) { if (!GAR.drag) return; GAR.t.rel -= (e.clientX - GAR.x0) * 0.008; GAR.rel = GAR.t.rel; GAR.t.h = clamp(GAR.t.h + (e.clientY - GAR.y0) * 0.012, 0.3, 4.5); GAR.x0 = e.clientX; GAR.y0 = e.clientY; });
+    var up = function () { GAR.drag = false; };
+    startEl.addEventListener("pointerup", up); startEl.addEventListener("pointercancel", up);
+    startEl.addEventListener("wheel", function (e) { if (!GAR.on) return; e.preventDefault(); GAR.t.dist = clamp(GAR.t.dist + e.deltaY * 0.008, 3, 13); }, { passive: false });
+  })();
+  function garageCam(dt) {
+    var Wm = stage.clientWidth || 800, Hm = stage.clientHeight || 500, narrow = Wm <= 760;
+    if (GAR.spin) GAR.t.rel = GAR.rel + dt * 0.3;
+    var T = GAR.t, k = Math.min(1, dt * (GAR.spin ? 6 : 4));
+    GAR.rel += angDiff(GAR.rel, T.rel) * k; GAR.dist += (T.dist - GAR.dist) * k; GAR.h += (T.h - GAR.h) * k; GAR.look += (T.look - GAR.look) * k; GAR.lf += (T.lf - GAR.lf) * k; GAR.fov += (T.fov - GAR.fov) * k;
+    var a = S.h + GAR.rel, fx = Math.sin(S.h), fz = Math.cos(S.h);
+    camera.position.set(S.x + Math.sin(a) * GAR.dist, S.y + GAR.h, S.z + Math.cos(a) * GAR.dist);
+    camera.lookAt(S.x + fx * GAR.lf, S.y + GAR.look, S.z + fz * GAR.lf);
+    camera.fov = GAR.fov + (narrow ? 14 : 0);
+    var pw = narrow ? 0 : Math.min(480, Wm * 0.5);
+    camera.setViewOffset(Wm, Hm, pw / 2, narrow ? Hm * 0.26 : 0, Wm, Hm);
+    camera.updateProjectionMatrix();
+  }
+  /* ================= the garage room: a real workshop around the car ================= */
+  var GRM = null;
+  function canvasTex(w, h, fn, rx, ry) { var cv = document.createElement("canvas"); cv.width = w; cv.height = h; fn(cv.getContext("2d"), w, h); var t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (rx) t.repeat.set(rx, ry); t.anisotropy = 4; return t; }
+  function buildGarageRoom() {
+    var g = new THREE.Group(), HALF = 16, H = 9, lights = [];
+    function mat(c, r, m, o) { var q = new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m || 0 }); if (o) for (var k in o) q[k] = o[k]; return q; }
+    function box(w, h, d, m, x, y, z, par) { var o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.receiveShadow = true; (par || g).add(o); return o; }
+    function cyl(rt, rb, h, m, x, y, z, par, seg) { var o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 20), m); o.position.set(x, y, z); (par || g).add(o); return o; }
+    var concrete = canvasTex(256, 256, function (c, w, h) { c.fillStyle = "#3c4048"; c.fillRect(0, 0, w, h); for (var i = 0; i < 2600; i++) { var s = 30 + Math.random() * 40; c.fillStyle = "rgba(" + s + "," + s + "," + (s + 4) + ",0.35)"; c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3); } }, 9, 9);
+    var corr = canvasTex(128, 128, function (c, w, h) { c.fillStyle = "#34383f"; c.fillRect(0, 0, w, h); for (var x = 0; x < w; x += 16) { var gr = c.createLinearGradient(x, 0, x + 16, 0); gr.addColorStop(0, "#2a2d33"); gr.addColorStop(0.5, "#4a4f58"); gr.addColorStop(1, "#2a2d33"); c.fillStyle = gr; c.fillRect(x, 0, 16, h); } }, 10, 2);
+    var floor = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2, 0.3, HALF * 2), mat(0x626875, 0.32, 0.25, { map: concrete, envMapIntensity: 0.9 })); floor.position.y = -0.15; floor.receiveShadow = true; g.add(floor);
+    var wallM = mat(0x8c929c, 0.85, 0.1, { map: corr });
+    box(HALF * 2, H, 0.4, wallM, 0, H / 2, -HALF); box(HALF * 2, H, 0.4, wallM, 0, H / 2, HALF); box(0.4, H, HALF * 2, wallM, -HALF, H / 2, 0); box(0.4, H, HALF * 2, wallM, HALF, H / 2, 0);
+    box(HALF * 2, 0.4, HALF * 2, mat(0x1c1e23, 0.9, 0), 0, H, 0);
+    var yel = new THREE.MeshBasicMaterial({ color: 0xffc21a });
+    box(9, 0.02, 0.18, yel, 0, 0.01, -7); box(9, 0.02, 0.18, yel, 0, 0.01, 7); box(0.18, 0.02, 14, yel, -4.5, 0.01, 0); box(0.18, 0.02, 14, yel, 4.5, 0.01, 0);        // the work bay
+    var strip = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.7) });
+    [-9, -3, 3, 9].forEach(function (zz) { [-6, 6].forEach(function (xx) { box(0.5, 0.12, 6.5, strip, xx, H - 0.28, zz); box(0.7, 0.08, 6.7, mat(0x111216, 0.6, 0.4), xx, H - 0.2, zz); }); });
+    // back wall: tool cabinets, workbench, pegboard
+    var red = mat(0xb3151b, 0.45, 0.35), chrome = mat(0xd4d8e0, 0.2, 1), wood = mat(0x8a6038, 0.7, 0);
+    for (var i = 0; i < 4; i++) { var cx = -10.5 + i * 1.5; box(1.35, 2.1, 0.8, red, cx, 1.05, -HALF + 0.8); for (var d = 0; d < 5; d++) { box(1.2, 0.3, 0.04, mat(0xd01e25, 0.4, 0.3), cx, 0.28 + d * 0.38, -HALF + 1.22); box(0.5, 0.04, 0.05, chrome, cx, 0.34 + d * 0.38, -HALF + 1.27); } }
+    box(6.5, 0.12, 1.1, wood, 3, 1.0, -HALF + 0.9); box(0.12, 1, 1.0, mat(0x30343b, 0.5, 0.5), -0.1, 0.5, -HALF + 0.9); box(0.12, 1, 1.0, mat(0x30343b, 0.5, 0.5), 6.1, 0.5, -HALF + 0.9);
+    box(6.5, 2.4, 0.08, mat(0x5a626e, 0.8, 0.2), 3, 3.4, -HALF + 0.3);                                   // pegboard
+    for (var t = 0; t < 14; t++) box(0.07, 0.5 + Math.random() * 0.5, 0.05, t % 3 ? chrome : mat(0xffc21a, 0.5, 0.2), 0.2 + t * 0.45, 3.6 + (t % 2) * 0.5 - 0.4, -HALF + 0.38);
+    var sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.6), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(512, 96, function (c, w, h) { c.clearRect(0, 0, w, h); c.font = "italic 800 62px Rajdhani, Arial Black, sans-serif"; c.textAlign = "center"; c.shadowColor = "#ff8a1f"; c.shadowBlur = 22; c.fillStyle = "#ffd9a0"; c.fillText("TOUGE DRIFT GARAGE", w / 2, 68); c.shadowBlur = 8; c.fillText("TOUGE DRIFT GARAGE", w / 2, 68); }) }));
+    sign.position.set(-6, 6.2, -HALF + 0.3); g.add(sign);
+    // left wall: tyre stacks and drums
+    var tyreM = mat(0x0c0c0e, 0.9, 0), rimM = mat(0xb8bec8, 0.3, 1);
+    for (var s = 0; s < 5; s++) { var sz = -11 + s * 1.5; for (var k = 0; k < 4 + (s % 2); k++) { cyl(0.36, 0.36, 0.24, tyreM, -HALF + 1.0, 0.13 + k * 0.25, sz, null, 24); } cyl(0.22, 0.22, 0.02, rimM, -HALF + 1.0, 0.27 + (3 + (s % 2)) * 0.25, sz); }
+    [0x1f4fa8, 0xb3151b, 0x1f4fa8].forEach(function (cc, q) { cyl(0.32, 0.32, 0.95, mat(cc, 0.5, 0.4), -HALF + 1.1, 0.48, 4.5 + q * 0.85); cyl(0.335, 0.335, 0.06, chrome, -HALF + 1.1, 0.7, 4.5 + q * 0.85); cyl(0.335, 0.335, 0.06, chrome, -HALF + 1.1, 0.25, 4.5 + q * 0.85); });
+    // right wall: roller door with hazard stripes
+    var door = box(0.2, 6.2, 11, mat(0x9aa0aa, 0.5, 0.6, { map: canvasTex(128, 256, function (c, w, h) { c.fillStyle = "#8d939d"; c.fillRect(0, 0, w, h); for (var y = 0; y < h; y += 12) { c.fillStyle = "rgba(0,0,0,0.25)"; c.fillRect(0, y, w, 3); c.fillStyle = "rgba(255,255,255,0.15)"; c.fillRect(0, y + 3, w, 2); } }, 1, 1) }), HALF - 0.1, 3.1, -1);
+    box(0.25, 0.4, 11.4, mat(0xffc21a, 0.5, 0), HALF - 0.15, 6.3, -1); box(0.25, 6.4, 0.4, mat(0x16181d, 0.5, 0.5), HALF - 0.15, 3.2, -6.7); box(0.25, 6.4, 0.4, mat(0x16181d, 0.5, 0.5), HALF - 0.15, 3.2, 4.7);
+    // front wall: shelves with cans, posters
+    for (var r = 0; r < 3; r++) { box(8, 0.08, 0.6, mat(0x4a4f58, 0.5, 0.6), 0, 1.2 + r * 1.2, HALF - 0.5); for (var cn = 0; cn < 14; cn++) cyl(0.12, 0.12, 0.3, mat([0xff8a1f, 0x2f6bff, 0xe5222b, 0xffffff][cn % 4], 0.5, 0.2), -3.6 + cn * 0.55, 1.4 + r * 1.2, HALF - 0.5, null, 12); }
+    [[-7.5, 0xe5222b], [7.5, 0x2f6bff]].forEach(function (pp) { var po = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 3), new THREE.MeshBasicMaterial({ color: pp[1] })); po.position.set(pp[0], 4.2, HALF - 0.25); po.rotation.y = Math.PI; g.add(po); });
+    // lights
+    var hemi = new THREE.HemisphereLight(0xaab4c8, 0x23262c, 0.4); lights.push(hemi);
+    var spot = new THREE.SpotLight(0xffffff, 3.0, 40, 0.75, 0.7, 1.1); spot.position.set(0, H - 1.0, 0); spot.target.position.set(0, 0, 0); g.add(spot.target); lights.push(spot);
+    var warm = new THREE.PointLight(0xff9a40, 0.8, 36, 1.5); warm.position.set(-9, 5, -8); lights.push(warm);
+    var cool = new THREE.PointLight(0x7fb6ff, 1.5, 36, 1.5); cool.position.set(9, 5, 8); lights.push(cool);
+    var fill = new THREE.PointLight(0xffffff, 1.3, 30, 1.4); fill.position.set(-8, 4, 9); lights.push(fill);
+    lights.forEach(function (l) { g.add(l); });
+    // reflection environment: bright strips and coloured panels, so the paint shows a showroom
+    var envS = new THREE.Scene(), eb = new THREE.Mesh(new THREE.BoxGeometry(40, 16, 40), new THREE.MeshBasicMaterial({ color: 0x1b1d22, side: THREE.BackSide })); eb.position.y = 6; envS.add(eb);
+    [-9, -3, 3, 9].forEach(function (zz) { [-6, 6].forEach(function (xx) { var e = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 7), new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 7, 7.5) })); e.position.set(xx, 12, zz); envS.add(e); }); });
+    var pa = new THREE.Mesh(new THREE.PlaneGeometry(14, 5), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.4, 0.6), side: THREE.DoubleSide })); pa.position.set(-19.5, 4, 0); pa.rotation.y = Math.PI / 2; envS.add(pa);
+    var pb = new THREE.Mesh(new THREE.PlaneGeometry(14, 5), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 2.6, 5), side: THREE.DoubleSide })); pb.position.set(19.5, 4, 0); pb.rotation.y = -Math.PI / 2; envS.add(pb);
+    var envTex = null; try { envTex = new THREE.PMREMGenerator(renderer).fromScene(envS, 0.03).texture; } catch (e) {}
+    g.visible = false; scene.add(g);
+    return { group: g, lights: lights, env: envTex, saved: null, savedEnv: null };
+  }
+  function roomOn(on) {
+    if (on) {
+      if (!GRM) GRM = buildGarageRoom();
+      GRM.group.position.set(S.x, S.y, S.z); GRM.group.visible = true;
+      if (!GRM.saved) {
+        GRM.saved = []; scene.children.forEach(function (o) { if (o.isLight && o !== flameLight && GRM.lights.indexOf(o) < 0) { GRM.saved.push([o, o.intensity, o.visible]); o.intensity *= 0.08; } });
+        GRM.fog = scene.fog ? scene.fog.density : 0; if (scene.fog) scene.fog.density = 0.0004;
+        GRM.savedEnv = scene.environment; if (GRM.env) scene.environment = GRM.env;
+        GRM.rain = rain.visible; rain.visible = false;
+        GRM.exp = renderer.toneMappingExposure; renderer.toneMappingExposure = 1.05;
+      }
+    } else if (GRM && GRM.saved) {
+      GRM.group.visible = false;
+      GRM.saved.forEach(function (a) { a[0].intensity = a[1]; a[0].visible = a[2]; }); GRM.saved = null;
+      if (scene.fog) scene.fog.density = GRM.fog; scene.environment = GRM.savedEnv; rain.visible = GRM.rain; renderer.toneMappingExposure = GRM.exp;
+    }
+  }
+  var gTime = 0;
+  function garageTick(dt) {                                      // sway demo, rev and flames while you tune
+    gTime += dt;
+    if (cur && cur.look && cur.look.glow) cur.look.glow.position.y = (GAR.on ? 0.07 : 0.05) / ((cur.group.scale && cur.group.scale.x) || 1);
+    if (!GAR.on) return;
+    S.ay = Math.sin(gTime * 1.15) * 5.5; S.ax = Math.sin(gTime * 0.8 + 1) * 2.2;                 // the body leans: stiffer springs lean less
+    if (GAR.revT > 0) {
+      GAR.revT -= dt; var ph = 1 - GAR.revT / 2.6;
+      S.rpm = 1100 + (REVLIM - 1100) * Math.min(1, Math.sin(Math.min(1, ph * 1.25) * Math.PI * 0.5 + 0.0)); S.revAmt = ph < 0.8 ? 1 : 0.2; S.thr = S.revAmt;
+      if (S.rpm > REVLIM - 300 && Math.random() < dt * 9) exhaustBurst(0.9, 0.8, { chance: 0.7 });
+    } else { S.rpm += (1000 - S.rpm) * Math.min(1, dt * 6); S.revAmt = 0; S.thr = 0; }
+    if (GAR.flameQ > 0) { GAR.flameT -= dt; if (GAR.flameT <= 0) { exhaustBurst(1.35, 1.15, {}); GAR.flameQ--; GAR.flameT = 0.17; } }
+  }
+  function garageFx(kind) {
+    initAudio();
+    if (kind === "rev") GAR.revT = 2.6; else if (kind === "flames") { GAR.flameQ = 4; GAR.flameT = 0; }
+  }
+  function garageEnter() {
+    if (G.running) openGarage();
+    if (GAR.on) return;
+    GAR.on = true; S.y = 3000; roomOn(true); document.body.classList.add("garageOn");           // the garage is built high above the track, so nothing outdoors shows through
+ GAR.spin = true; garView("spin"); GAR.rel = 0.55; GAR.t.rel = 0.55; GAR.t.dist = 10; GAR.t.h = 1.7; GAR.t.look = 0.65; GAR.t.lf = 0; GAR.t.fov = 36; GAR.dist = 10; GAR.h = 1.7; GAR.look = 0.65; GAR.lf = 0; GAR.fov = 36;
+    if (cur) { applyLook(cur); updateAero(window.TUNE ? TUNE.final(cur.id) : null); }
+  }
+  function garageLeave(drive) {
+    GAR.on = false; roomOn(false); placeAt(FREE ? 0 : 40); GAR.revT = 0; document.body.classList.remove("garageOn"); S.ay = S.ax = 0; S.rpm = 1000; S.revAmt = 0; camera.clearViewOffset(); camera.updateProjectionMatrix();
+    if (drive && menuReady) begin();
+  }
   var SD = { shown: 0, prox: 0, proxAng: 0, proxT: 0 };
   var elSdScore = document.getElementById("sdScore"), elSdAng = document.getElementById("sdAng"), elSdProx = document.getElementById("sdProx"), elSdMult = document.getElementById("sdMult");
   /* proximity bonus (like Simple Drift): sliding close to the barrier at speed earns extra points */
@@ -2910,6 +3121,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   var camAng = 0, camInit = false, shake = 0;
   function updateCamera(dt) {
     if (window.__freeCam) return;
+    if (!startEl.hidden && GAR.on) { garageCam(dt); menuView = true; return; }
     if (!startEl.hidden) {
       menuAng += dt * 0.42;
       var Wm = stage.clientWidth || 800, Hm = stage.clientHeight || 500;
@@ -2950,8 +3162,8 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   }
   function syncCar(dt) {
     var inMenu = !startEl.hidden;
-    plate.visible = inMenu;
-    cur.group.position.set(S.x, S.y + (inMenu ? 0.32 : 0), S.z);
+    plate.visible = inMenu && !GAR.on;
+    cur.group.position.set(S.x, S.y + (inMenu ? (GAR.on ? 0.02 : 0.32) : 0), S.z);
     cur.group.rotation.order = "YXZ";
     cur.group.rotation.y = S.h;
     cur.group.rotation.x = inMenu ? 0 : Math.atan(S.slopeS);
@@ -3024,6 +3236,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
       if (n % 3 !== 0 && n > 0) wallsAndScore(h * (n % 3));
       if (G.toastT > 0) { G.toastT -= dt; if (G.toastT <= 0) elToast.className = ""; }
     }
+    garageTick(dt);
     syncCar(dt);
     updateFlames(dt);
     updateCamera(dt);
