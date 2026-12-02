@@ -497,12 +497,22 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   if (FREE) { var sdx = Math.sin(MODELMAP.start.h), sdz = Math.cos(MODELMAP.start.h); WP = [[MODELMAP.start.x - sdx * 30, MODELMAP.start.z - sdz * 30], [MODELMAP.start.x, MODELMAP.start.z], [MODELMAP.start.x + sdx * 30, MODELMAP.start.z + sdz * 30]]; }
   var _sceneAdd = null;
   if (FREE) { scene.add = function () {}; }                          // the procedural road, terrain and trees are not used on model maps
+  function bendRun(list, a, b, amp, n) {      // adds n points between a and b, pushed sideways by a smooth wave (zero sideways push and zero slope at both ends so it joins the hairpins cleanly)
+    var dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz), nx = -dz / len, nz = dx / len;
+    for (var k = 1; k <= n; k++) {
+      var t = k / (n + 1), off = amp * Math.sin(TAU * t) * Math.sin(Math.PI * t);
+      list.push([a[0] + dx * t + nx * off, a[1] + dz * t + nz * off]);
+    }
+  }
   for (var wk = 0; wk < (MAPID === "jump" || FREE ? 0 : 3); wk++) {
     var z0 = 172 * wk;
     // two long diagonal runs joined by two hairpins of about 30 m radius
-    WP.push([75, z0 + 10], [150, z0 + 18], [240, z0 + 28],
-            [262, z0 + 31], [283, z0 + 40], [292, z0 + 61], [283, z0 + 82], [262, z0 + 91],
-            [150, z0 + 105], [75, z0 + 116],
+    WP.push([75, z0 + 10]);
+    bendRun(WP, [75, z0 + 10], [240, z0 + 28], 10 * (wk % 2 ? -1 : 1), 14);          // the straights wind in gentle S-bends instead of running dead straight
+    WP.push([240, z0 + 28],
+            [262, z0 + 31], [283, z0 + 40], [292, z0 + 61], [283, z0 + 82], [262, z0 + 91]);
+    bendRun(WP, [262, z0 + 91], [75, z0 + 116], 10 * (wk % 2 ? 1 : -1), 15);
+    WP.push([75, z0 + 116],
             [40, z0 + 118], [19, z0 + 127], [10, z0 + 148], [19, z0 + 169], [40, z0 + 178]);
   }
   if (MAPID !== "jump" && !FREE) WP.push([120, 536], [200, 552], [280, 566]);
