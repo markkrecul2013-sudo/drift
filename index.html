@@ -272,10 +272,10 @@ var DRIFT = {
   DriftSpeedRetention: 1.0,    // 0..1 how much speed the drift keeps (the assist adds a little push)
   SlideMomentum: 0.8,          // 0..1 how freely the car keeps flowing in its drift direction
   AutoPowerOver: false,        // true = full gas on a hard turn starts a drift by itself. Off: drifts start only with the drift button (Shift/E), handbrake, brake-tap or clutch kick (X)
-  FlickKick: 2.2,              // yaw swing (rad/s) when you flick from a left drift to a right drift (or back)
-  FlipTime: 0.9,               // how long the car is helped across during a direction change (seconds)
-  FlipTorque: 6.0,             // extra yaw push (rad/s^2) while switching direction
-  FlipGripLoss: 0.35,          // the rear lets go a bit more while switching so the car swings through
+  FlickKick: 2.9,              // yaw swing (rad/s) when you flick from a left drift to a right drift (or back)
+  FlipTime: 0.8,               // how long the car is helped across during a direction change (seconds)
+  FlipTorque: 9.0,             // extra yaw push (rad/s^2) while switching direction
+  FlipGripLoss: 0.45,          // the rear lets go a bit more while switching so the car swings through
   HoldTimeMin: 0.1,            // after you let go of the steering the angle fades over this long (assist 0) ...
   HoldTimeMax: 1.0,            // ... and this long (assist 1)
   BrakeTapMaxTime: 0.35,       // a brake press shorter than this counts as a "tap"
@@ -1971,6 +1971,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     return 0;
   }
   function sat(x) { return clamp(x, -1, 1); }
+  function aBetaN(u, v) { return Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1))); }
   var TQA = { i6: 0, i6hi: 0.2, i4: 0.1, i4t: -0.2, i3: 0, i5: -0.1, v6tt: -0.25, v8: -0.1, v8big: -0.3, v10: 0.4, flat6: 0.25, boxer4: -0.1, v4: 0 };   // torque curve lean per engine: <0 = turbo torque low down, >0 = high-revving, peaks near the limiter
   function tqMul(rpm) { var a = TQA[ENG_OF[(cur && cur.id) || "supra"] || "i6"] || 0; return clamp(1 + a * (rpm / REVLIM - 0.55) * 2, 0.6, 1.3); }
   var AMB_T = 22;                                                                   // ambient temperature (C)
@@ -2112,6 +2113,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     var DR = DRIFT, asst = DR.DriftAssistStrength;
     var tgt = inp.left - inp.right;
     var rate = (tgt === 0 ? 6.0 : (S.driftOn ? 9.0 / (1 + Math.abs(u) / 50) : 5.4 / (1 + Math.abs(u) / 32))) * (1.8 - DR.SteeringSmoothing);   // keyboard steering smoothing
+    if (S.driftOn && tgt * S.steer < 0) rate *= 2.2;                         // reversing the steering in a drift is quick
     S.steer += clamp(tgt - S.steer, -rate * dt, rate * dt);
     var dmax = 0.8 / (1 + Math.pow(Math.abs(u) / 21, 1.6));          // steering lock: about 46 degrees when slow, less at speed
     var beta = Math.atan2(v, Math.max(Math.abs(u), 1)), aBeta = Math.abs(beta), aS = Math.abs(S.steer);
@@ -2139,12 +2141,14 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
     S.dn = clamp((S.dn || 0) + clamp((donut ? 1 : 0) - (S.dn || 0), -dt / 0.35, dt / 0.2), 0, 1);
     if (donut) S.r += (S.steer > 0 ? 1 : -1) * DR.DonutYaw * dt * (1 - Math.min(1, Math.abs(S.r) / 3.8));
     var wasOn = !!S.driftOn;
-    if ((S.flipT || 0) > 0) { S.flipT -= dt; S.r += S.driftDir * DR.FlipTorque * dt * clamp(S.flipT / DR.FlipTime, 0, 1); }     // while you switch direction the car is helped across
+    if ((S.flipT || 0) > 0) { S.flipT -= dt; var swung = (v / Math.max(Math.abs(u), 1)) * S.driftDir < 0; S.r += S.driftDir * DR.FlipTorque * dt * clamp(S.flipT / DR.FlipTime, 0, 1) * (swung ? clamp(1 - aBetaN(u, v) / 0.5, 0, 1) : 1); }     // while you switch direction the car is helped across
     S.lowT = wasOn && aBeta < DR.EndAngle * 0.01745 ? (S.lowT || 0) + dt : 0;                      // angle too small for too long
     S.noSteerT = wasOn && !btn && aS < 0.12 ? (S.noSteerT || 0) + dt : 0;                          // button released and wheel straight
     var holdTime = DR.HoldTimeMin + (DR.HoldTimeMax - DR.HoldTimeMin) * asst;
     var driftOn = !donut && (req || (wasOn && spTot > DR.MinDriftSpeed * 0.7 && S.lowT < DR.EndAngleTime && S.noSteerT < holdTime * 0.5 + 0.1));
     S.driftOn = driftOn; S.driftLatch = driftOn; S.driftBeta = beta;
+    var intent = tgt > 0 ? 1 : tgt < 0 ? -1 : 0;                                         // the key you are pressing right now (not the smoothed steering)
+    if (wasOn && S.driftDir && intent && intent !== S.driftDir && Math.abs(beta) > 0.2 && (S.flipT || 0) <= 0) { S.r += intent * DR.FlickKick; S.flipT = DR.FlipTime; S.driftDir = intent; }   // the instant you press the other way the car is flicked across
     if (driftOn && aS > 0.15) {
       var ndir = S.steer > 0 ? 1 : -1;
       if (wasOn && S.driftDir && ndir !== S.driftDir && Math.abs(beta) > 0.2) { S.r += ndir * DR.FlickKick; S.flipT = DR.FlipTime; }     // the flick: swing the car across to the other side
