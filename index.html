@@ -243,7 +243,7 @@
           <b>T Q P</b><span>Rain, quality, pause</span>
         </div>
       </details>
-      <details class="help"><summary>Model credits</summary><p class="credit">"Cougar Circuit Drift Track" by HRacing (Sketchfab), CC BY-NC 4.0. "Drift Race Track Free" (Sketchfab / usdz, check its licence). Drift scoring modes ported from "Real Drift Manager" by ALIyerEdon (OpenGameAsset.net; check its licence before sharing the game). Supra model: "Toyota Supra DEKZTRAX [34]" by TRINIKZ, CC BY-NC 4.0 (credit required, non-commercial). "lamborghini huracan gt3 evo2" by Kevin Love (Sketchfab), CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licence</a>). "Toyota GR Supra GT300" and "Toyota Supra MK4 2JZ" (vecarz.com), CC BY 4.0. "1965-2002 Rally Cars" by supercarmodels, CC BY 4.0. "2024 Porsche 992 GT3 R" by Dave Love (Sketchfab), CC BY 4.0. "Rhp Bell HP77 Driver F1" driver model, CC BY-NC-SA 4.0 (non-commercial, share-alike). Nissan GT-R R35 LB Works and Nismo models: check their own licences. The other car models were supplied by the player; check each model's own licence before sharing or selling anything.</p></details>
+      <details class="help"><summary>Model credits</summary><p class="credit">"Cougar Circuit Drift Track" by HRacing (Sketchfab), CC BY-NC 4.0. "Drift Race Track Free" (Sketchfab / usdz, check its licence). Drift scoring modes ported from "Real Drift Manager" by ALIyerEdon (OpenGameAsset.net; check its licence before sharing the game). Supra model: "Toyota Supra DEKZTRAX [34]" by TRINIKZ, CC BY-NC 4.0 (credit required, non-commercial). "lamborghini huracan gt3 evo2" by Kevin Love (Sketchfab), CC BY 4.0 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">licence</a>). "Toyota GR Supra GT300" and "Toyota Supra MK4 2JZ" (vecarz.com), CC BY 4.0. "1965-2002 Rally Cars" by supercarmodels, CC BY 4.0. "2024 Porsche 992 GT3 R" by Dave Love (Sketchfab), CC BY 4.0. "Rhp Bell HP77 Driver F1" driver model, CC BY-NC-SA 4.0 (non-commercial, share-alike). Nissan GT-R R35 LB Works and Nismo models: check their own licences. The Toyota Supra engine sound is a recording supplied by the player. The other car models were supplied by the player; check each model's own licence before sharing or selling anything.</p></details>
     </div>
     <div class="carstrip">
       <button class="arrow" id="prevCar" type="button" aria-label="Previous car">◀</button>
@@ -2477,15 +2477,66 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   var ENG_OF = { supra: "i6", e36: "i6", eddie: "i6hi", brian: "i6hi", m4gt3: "i6hi", yaris: "i4", supra2: "i6", s14: "i4t", huracan: "v10", antelope: "v8big", pigeon: "i3", dababy: "v8",
     gt300: "i4t", supra2jz: "i6", gtr_lb: "v6tt", gtr_nismo: "v6tt", p992: "flat6", rally_quattro: "i5", rally_delta: "i4t", rally_impreza: "boxer4", rally_celica: "i4t", rally_cosworth: "i4t",
     rally_rs200: "i4t", rally_s4: "i4t", rally_p205: "i4t", rally_r5: "i4t", rally_e30: "i4", rally_escort: "i4", rally_fiat131: "i4", rally_p911: "flat6", rally_alpine: "i4", rally_fulvia: "v4" };
+  var ENG_SND = { supra: "supra", supra2: "supra", supra2jz: "supra" };                                     // car id -> name of its real engine recording (eng_<name>.json), filled in below
+  var ENG_SMP = {};
+  function loadEngineSample(key, cb) {
+    var e = ENG_SMP[key];
+    if (e && e.buf) { cb(e); return; }
+    if (e && e.loading) { e.waiters.push(cb); return; }
+    if (e && e.failed) return;
+    e = ENG_SMP[key] = { loading: true, waiters: [cb] };
+    fetch("eng_" + key + ".json").then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)); }).then(function (j) {
+      var bin = atob(j.mp3), u8 = new Uint8Array(bin.length); for (var q = 0; q < bin.length; q++) u8[q] = bin.charCodeAt(q);
+      return new Promise(function (res, rej) { var pr = AU.ctx.decodeAudioData(u8.buffer, res, rej); if (pr && pr.then) pr.then(res, rej); }).then(function (ab) {
+        var bins = {}, B = 100; j.map.forEach(function (m) { var k = Math.round(m[1] / B); (bins[k] = bins[k] || []).push([m[0], m[1]]); });
+        e.buf = new Float32Array(ab.getChannelData(0)); e.sr = ab.sampleRate; e.cyl = j.cyl; e.rmin = j.rmin; e.rmax = j.rmax; e.gain = j.gain || 1; e.bin = B; e.bins = bins; e.loading = false;
+        e.waiters.splice(0).forEach(function (f) { f(e); });
+      });
+    }).catch(function (err) { e.failed = true; e.loading = false; if (window.console) console.error("engine sound failed", key, err); });
+  }
   function engProf(id) { return EP[ENG_OF[id] || "i6"]; }
   function makeEngine(ctx, dest) {
     var sr = ctx.sampleRate, node = ctx.createScriptProcessor(1024, 0, 1);
     var st = { rpm: 1000, thr: 0, prof: EP.i6, max: 7400, on: 1 };
     var ph = 0, idx = 0, rpmS = 1000, thrS = 0, e = 0, dcx = 0, dcy = 0, b1a = 0, b1b = 0, b1x1 = 0, b1x2 = 0, b2x1 = 0, b2x2 = 0, b2y1 = 0, b2y2 = 0, b1y1 = 0, b1y2 = 0, lpB = 0, lpM = 0, nx1 = 0, nx2 = 0, ny1 = 0, ny2 = 0, wh = 0;
     function bq(f, q) { var w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al; return [al / a0, -2 * Math.cos(w) / a0, (1 - al) / a0]; }
+    var gr = [{ on: 0, pos: 0, rate: 1, age: 0, len: 1 }, { on: 0, pos: 0, rate: 1, age: 0, len: 1 }, { on: 0, pos: 0, rate: 1, age: 0, len: 1 }, { on: 0, pos: 0, rate: 1, age: 0, len: 1 }], gHop = 0, gLP = 0, gThr = 0, gRpm = 1000;
+    function spawnGrain(smp, rpmNow) {                                   // pick a moment of the real recording that has the right engine speed and play a short windowed slice of it
+      var tgt = Math.max(500, rpmNow), bi = Math.round(Math.min(Math.max(tgt, smp.rmin), smp.rmax) / smp.bin), cand = null;
+      for (var d = 0; d < 12 && !cand; d++) { var a = smp.bins[bi + d], b = smp.bins[bi - d]; if (a && a.length) cand = a; else if (b && b.length) cand = b; }
+      if (!cand) return null;
+      var pick = cand[(Math.random() * cand.length) | 0];                 // [time, rpm]
+      var ffire = Math.max(10, tgt * smp.cyl / 120), lenS = Math.min(0.14, Math.max(0.045, 4 / ffire));
+      for (var i = 0; i < gr.length; i++) if (!gr[i].on) {
+        var g = gr[i], rate = Math.max(0.5, Math.min(1.7, tgt / Math.max(pick[1], 300)));
+        g.on = 1; g.rate = rate * smp.sr / sr; g.len = Math.round(lenS * sr); g.age = 0; g.pos = pick[0] * smp.sr - (g.len * g.rate) / 2; if (g.pos < 0) g.pos = 0;
+        return g;
+      }
+      return null;
+    }
+    function granularBlock(out, n) {
+      var smp = st.sample, buf = smp.buf, L = buf.length - 2, thr = st.thr;
+      for (var i = 0; i < n; i++) {
+        gRpm += (st.rpm - gRpm) * 0.0016; gThr += (thr - gThr) * 0.0025;
+        var rN = Math.min(1, Math.max(0, (gRpm - 1000) / Math.max(1, st.max - 1000)));
+        if (--gHop <= 0) { var g0 = spawnGrain(smp, gRpm); gHop = Math.max(100, ((g0 ? g0.len : 0.05 * sr) / 2) | 0); }
+        var s = 0;
+        for (var k = 0; k < gr.length; k++) {
+          var g = gr[k]; if (!g.on) continue;
+          var w = 0.5 - 0.5 * Math.cos(6.2831853 * g.age / g.len), q = g.pos, i0 = q | 0;
+          if (i0 >= L) { g.on = 0; continue; }
+          var f = q - i0; s += (buf[i0] * (1 - f) + buf[i0 + 1] * f) * w;
+          g.pos += g.rate; if (++g.age >= g.len) g.on = 0;
+        }
+        var cut = 0.08 + 0.5 * (0.25 + 0.75 * gThr);                  // off the throttle the engine sounds duller and quieter
+        gLP += (s - gLP) * cut;
+        out[i] = gLP * smp.gain * (0.35 + 0.65 * gThr) * (0.55 + 0.45 * rN);
+      }
+    }
     node.onaudioprocess = function (ev) {
       var out = ev.outputBuffer.getChannelData(0), n = out.length, P = st.prof, N = P.ang.length;
       if (!st.on) { for (var z = 0; z < n; z++) out[z] = 0; return; }
+      if (st.sample) { granularBlock(out, n); return; }
       var c1 = bq(P.f1, 3.2), c2 = bq(P.f2, 2.6), cn = bq(400 + 900 * Math.min(1, st.rpm / st.max), 0.9), kB = 1 - Math.exp(-2 * Math.PI * 85 / sr);
       var rpmTarget = st.rpm, thrTarget = st.thr;
       for (var i = 0; i < n; i++) {
@@ -2562,6 +2613,11 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   function updateAudio() {
     if (!AU) return;
     var t = AU.ctx.currentTime, f = S.rpm / 60 * 3, thr = Math.max(S.thr, S.revAmt || 0);
+    var snd = ENG_SND[(cur && cur.id) || "supra"];
+    if (AU.engCar !== ((cur && cur.id) || "supra")) {
+      AU.engCar = (cur && cur.id) || "supra"; AU.engSt.sample = null;
+      if (snd) { var carNow = AU.engCar; loadEngineSample(snd, function (smp) { if (AU && AU.engCar === carNow) AU.engSt.sample = smp; }); }
+    }
     AU.engSt.on = (GAR.on && GAR.revT <= 0) ? 0 : 1;
     AU.engSt.rpm = S.rpm; AU.engSt.thr = thr; AU.engSt.max = Math.max(5000, REVLIM); AU.engSt.prof = engProf((cur && cur.id) || "supra");
     AU.lfoG.gain.setTargetAtTime(0, t, 0.05);
@@ -3251,7 +3307,7 @@ try { var _as = parseFloat(localStorage.getItem("touge-assist3")); if (isFinite(
   }
   showCar(0);
   requestAnimationFrame(frame);
-  window.__game = { getCarDef: function (id) { return GARAGE_BY_ID[id]; }, LOADED: LOADED, getModel: function () { return modelRoot; }, gridH: gridH, gridCode: gridCode, RDM: RDM, updateSmoke: updateSmoke, updateCamera: updateCamera, syncCar: syncCar, BOOST: BOOST, JUMPS: JUMPS, SP: SP, cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
+  window.__game = { ENG_SMP: ENG_SMP, ENG_SND: ENG_SND, AU: function () { return AU; }, getCarDef: function (id) { return GARAGE_BY_ID[id]; }, LOADED: LOADED, getModel: function () { return modelRoot; }, gridH: gridH, gridCode: gridCode, RDM: RDM, updateSmoke: updateSmoke, updateCamera: updateCamera, syncCar: syncCar, BOOST: BOOST, JUMPS: JUMPS, SP: SP, cjets: cjets, applyTune: applyTune, NOS: NOS, TB: TB, pjets: pjets, embers: embers, jets: jets, GARAGE: GARAGE, LOADED: LOADED, showCar: function (i) { showCar(i); }, applyPhys: applyPhys, exhaustBurst: exhaustBurst, flames: flames, restartRun: restartRun, ZONE: ZONE, CPS: CPS, addPigeon: addPigeon, placeAt: placeAt, step: function (dt) { physics(dt); wallsAndScore(dt); }, Y: Y, addModelCar: addModelCar, getCur: function () { return cur; }, setRain: setRain, ghost: ghost, setDriftK: function (k) { DRIFTK = k; }, camera: camera, nextCar: nextCar, setAssist: function (a) { ASSIST = a; }, S: S, G: G, inp: inp, keys: keys, PX: PX, PZ: PZ, N: N, physics: physics, resetCar: resetCar };
 })();
 </script>
 
